@@ -1,0 +1,26 @@
+{
+	"actorOutputSchemaVersion": 1,
+	"title": "Jobs.cz Scraper Output",
+	"description": "Direct links to the scraped Jobs.cz dataset views and the structured run telemetry summary.",
+	"type": "object",
+	"properties": {
+		"overview": {
+			"type": "string",
+			"title": "Jobs.cz Overview",
+			"description": "Tabular overview of extracted job listings with title, company, location, work mode, salary, and dates.",
+			"template": "{{links.apiDefaultDatasetUrl}}/items?view=overview"
+		},
+		"allListings": {
+			"type": "string",
+			"title": "All Job Listings (Full JSON)",
+			"description": "Complete normalized job records including descriptions, benefits, categories, geo coordinates, and recruiter contacts.",
+			"template": "{{links.apiDefaultDatasetUrl}}/items"
+		},
+		"runSummary": {
+			"type": "string",
+			"title": "Run Summary",
+			"description": "Structured crawl telemetry, language and template breakdowns, deduplication counts, warnings, and Pay-Per-Event totals.",
+			"template": "{{links.apiDefaultKeyValueStoreUrl}}/records/RUN_SUMMARY"
+		}
+	}
+}

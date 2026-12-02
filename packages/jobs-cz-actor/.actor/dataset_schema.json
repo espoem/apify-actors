@@ -1,22 +1,76 @@
 {
 	"actorSpecification": 1,
 	"fields": {
+		"$schema": "http://json-schema.org/draft-07/schema#",
 		"type": "object",
 		"properties": {
 			"jobId": { "type": "string", "title": "Job ID" },
+			"url": { "type": "string", "title": "Listing URL" },
+			"canonicalUrl": { "type": "string", "title": "Canonical URL" },
+			"applyUrl": { "type": "string", "title": "Apply URL" },
+			"languageMutation": { "type": "string", "enum": ["cs", "en"], "title": "Language Mutation" },
+			"sourceTemplate": {
+				"type": "string",
+				"enum": ["json-ld", "jobs-standard", "branded-microsite", "external-ats"],
+				"title": "Template"
+			},
+			"isExternalAts": { "type": "boolean", "title": "External ATS" },
 			"title": { "type": "string", "title": "Job Title" },
 			"company": { "type": "string", "title": "Company" },
+			"companyUrl": { "type": ["string", "null"], "title": "Company URL" },
 			"location": { "type": "string", "title": "Location" },
-			"workMode": { "type": "string", "title": "Work Mode" },
-			"languageMutation": { "type": "string", "title": "Language Mutation" },
+			"localityRegion": { "type": ["string", "null"], "title": "Region" },
+			"latitude": { "type": ["number", "null"], "title": "Latitude" },
+			"longitude": { "type": ["number", "null"], "title": "Longitude" },
+			"workMode": {
+				"type": "string",
+				"enum": ["on-site", "hybrid", "remote"],
+				"title": "Work Mode"
+			},
+			"employmentTypes": {
+				"type": "array",
+				"items": { "type": "string" },
+				"title": "Employment Types"
+			},
+			"categories": {
+				"type": "array",
+				"items": { "type": "string" },
+				"title": "Categories"
+			},
+			"salaryRaw": { "type": ["string", "null"], "title": "Raw Salary" },
 			"salaryMin": { "type": ["number", "null"], "title": "Salary Min" },
 			"salaryMax": { "type": ["number", "null"], "title": "Salary Max" },
 			"salaryCurrency": { "type": ["string", "null"], "title": "Currency" },
 			"salaryPeriod": { "type": ["string", "null"], "title": "Period" },
+			"benefits": {
+				"type": "array",
+				"items": { "type": "string" },
+				"title": "Benefits"
+			},
+			"requiredEducation": { "type": ["string", "null"], "title": "Required Education" },
+			"requiredLanguages": {
+				"type": "array",
+				"items": { "type": "string" },
+				"title": "Required Languages"
+			},
+			"descriptionText": { "type": "string", "title": "Description" },
+			"contactName": { "type": ["string", "null"], "title": "Contact Name" },
+			"contactEmails": {
+				"type": "array",
+				"items": { "type": "string" },
+				"title": "Contact Emails"
+			},
+			"contactPhones": {
+				"type": "array",
+				"items": { "type": "string" },
+				"title": "Contact Phones"
+			},
 			"publishedAt": { "type": ["string", "null"], "title": "Published At" },
 			"updatedAt": { "type": ["string", "null"], "title": "Updated At" },
-			"sourceTemplate": { "type": "string", "title": "Template" },
-			"url": { "type": "string", "title": "Listing URL" }
+			"publishedRelativeRaw": { "type": ["string", "null"], "title": "Published Badge" },
+			"validThrough": { "type": ["string", "null"], "title": "Valid Through" },
+			"status": { "type": "string", "enum": ["active", "expired"], "title": "Status" },
+			"scrapedAt": { "type": "string", "title": "Scraped At" }
 		}
 	},
 	"views": {
@@ -36,6 +90,7 @@
 					"sourceTemplate",
 					"publishedAt",
 					"updatedAt",
+					"validThrough",
 					"url"
 				]
 			},
@@ -54,6 +109,7 @@
 					"sourceTemplate": { "label": "Template", "format": "text" },
 					"publishedAt": { "label": "Published", "format": "date" },
 					"updatedAt": { "label": "Updated", "format": "date" },
+					"validThrough": { "label": "Valid Through", "format": "date" },
 					"url": { "label": "URL", "format": "link" }
 				}
 			}
