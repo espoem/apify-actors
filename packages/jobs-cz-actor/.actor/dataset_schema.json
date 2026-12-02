@@ -14,6 +14,7 @@
 			"salaryCurrency": { "type": ["string", "null"], "title": "Currency" },
 			"salaryPeriod": { "type": ["string", "null"], "title": "Period" },
 			"publishedAt": { "type": ["string", "null"], "title": "Published At" },
+			"updatedAt": { "type": ["string", "null"], "title": "Updated At" },
 			"sourceTemplate": { "type": "string", "title": "Template" },
 			"url": { "type": "string", "title": "Listing URL" }
 		}
@@ -34,6 +35,7 @@
 					"languageMutation",
 					"sourceTemplate",
 					"publishedAt",
+					"updatedAt",
 					"url"
 				]
 			},
@@ -51,6 +53,7 @@
 					"languageMutation": { "label": "Lang", "format": "text" },
 					"sourceTemplate": { "label": "Template", "format": "text" },
 					"publishedAt": { "label": "Published", "format": "date" },
+					"updatedAt": { "label": "Updated", "format": "date" },
 					"url": { "label": "URL", "format": "link" }
 				}
 			}

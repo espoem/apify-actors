@@ -118,6 +118,17 @@ export function stripInvisibleChars(raw: string): string {
 		.trim();
 }
 
+export function stripInvisibleCharsMultiline(raw: string): string {
+	return raw
+		.replace(/[\u200B-\u200D\u2060\uFEFF]/g, '')
+		.replace(/\u00a0/g, ' ')
+		.replace(/\r\n?/g, '\n')
+		.replace(/[ \t]+/g, ' ')
+		.replace(/[ \t]*\n[ \t]*/g, '\n')
+		.replace(/\n{3,}/g, '\n\n')
+		.trim();
+}
+
 function toAsciiLower(raw: string): string {
 	return stripInvisibleChars(raw)
 		.normalize('NFD')
@@ -189,9 +200,11 @@ export function normalizeSalary(raw: string | null | undefined): ParsedSalary {
 		salaryPeriod = 'month';
 	}
 
-	// Support shorthand ranges like "75-95.000 Kč" or "75–95 tis. Kč" without matching spaced thousands like "60 000 – 110 000"
+	// Support shorthand ranges like "75-95.000 Kč", "75–95 tis. Kč", or "75-95k Kč" without matching spaced thousands like "60 000 – 110 000"
 	const shorthandRange =
-		/(?:^|[^\d\s.,])(\d{2,3})\s*[-–—]\s*(\d{2,3}(?:\.\d{3}|\s*tis\.?))\b/i.exec(bounded);
+		/(?:^|[^\d\s.,])(\d{2,3})\s*[-–—]\s*(\d{2,3}(?:\.\d{3}|\s*(?:k|tis\.?)))(?!\p{L})/iu.exec(
+			bounded,
+		);
 	let values: number[] = [];
 	if (shorthandRange) {
 		const left = Number.parseInt(shorthandRange[1], 10);
@@ -202,9 +215,12 @@ export function normalizeSalary(raw: string | null | undefined): ParsedSalary {
 	}
 
 	if (values.length === 0) {
+		// Strip currency tokens before matching so "72000 Kč" never triggers compact "k" multiplier on "72000 K"
+		const numericScanText = bounded.replace(/(?<!\p{L})(?:kč|czk|kc|eur|usd)(?!\p{L})/giu, ' ');
 		const matches =
-			bounded.match(/\d{1,3}(?:[\s.,]\d{3})+|\d+(?:\.\d+)?\s*(?:k|tis\.?)(?:\b|\s|$)|\d{3,7}/gi) ??
-			[];
+			numericScanText.match(
+				/\d{1,3}(?:[\s.,]\d{3})+|\d+(?:\.\d+)?\s*(?:k|tis\.?)(?!\p{L})|\d{3,7}/giu,
+			) ?? [];
 		values = matches
 			.map((token) => parseCompactNumber(token))
 			.filter((v): v is number => v !== null && v > 0);
@@ -253,21 +269,13 @@ function sanitizeIsoDate(raw: string): string {
 	return raw.replace(/([+-]\d{2}:\d{2}|Z)T\d{2}:\d{2}(?::\d{2})?$/, '$1');
 }
 
-export function normalizePublishedDate(
-	raw: string | null | undefined,
-	nowMs: number = Date.now(),
+const UPDATE_HINT_RE = /^(?:aktualizov\w*|updated)\b/i;
+
+function parseRelativeOrExplicitDate(
+	trimmed: string,
+	asciiLower: string,
+	nowMs: number,
 ): string | null {
-	if (!raw) return null;
-	const trimmed = stripInvisibleChars(raw.slice(0, 120));
-	if (!trimmed) return null;
-
-	const asciiLower = toAsciiLower(trimmed);
-
-	// Expiry phrases ("Končí zítra", "Končí za 3 dny", "Ends tomorrow") belong in validThrough, not publishedAt
-	if (EXPIRY_HINT_RE.test(asciiLower)) {
-		return null;
-	}
-
 	// ISO 8601 date or datetime
 	if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
 		const parsed = Date.parse(sanitizeIsoDate(trimmed));
@@ -294,10 +302,23 @@ export function normalizePublishedDate(
 		return new Date(nowMs - 86_400_000).toISOString();
 	}
 
+	const minutesMatch =
+		/pred\s+(\d{1,3})\s+min(?:ut(?:ami|ou|y)?)?|(\d{1,3})\s+min(?:utes?)?\s+ago/.exec(asciiLower);
+	if (minutesMatch) {
+		const minutes = Number.parseInt(minutesMatch[1] ?? minutesMatch[2], 10);
+		return new Date(nowMs - minutes * 60_000).toISOString();
+	}
+	if (/\b(?:pred\s+minutou|a\s+minute\s+ago)\b/.test(asciiLower)) {
+		return new Date(nowMs - 60_000).toISOString();
+	}
+
 	const hoursMatch = /pred\s+(\d{1,2})\s+hod|(\d{1,2})\s+hours?\s+ago/.exec(asciiLower);
 	if (hoursMatch) {
 		const hours = Number.parseInt(hoursMatch[1] ?? hoursMatch[2], 10);
 		return new Date(nowMs - hours * 3_600_000).toISOString();
+	}
+	if (/\b(?:pred\s+hodinou|(?:an?|one)\s+hour\s+ago)\b/.test(asciiLower)) {
+		return new Date(nowMs - 3_600_000).toISOString();
 	}
 
 	const daysMatch = /pred\s+(\d{1,3})\s+dn|(\d{1,3})\s+days?\s+ago/.exec(asciiLower);
@@ -310,6 +331,9 @@ export function normalizePublishedDate(
 	if (weeksMatch) {
 		const weeks = Number.parseInt(weeksMatch[1] ?? weeksMatch[2], 10);
 		return new Date(nowMs - weeks * 7 * 86_400_000).toISOString();
+	}
+	if (/\b(?:pred\s+tydnem|(?:a|one)\s+week\s+ago)\b/.test(asciiLower)) {
+		return new Date(nowMs - 7 * 86_400_000).toISOString();
 	}
 
 	// Czech & English day-month format: "26. listopadu", "25. november", "26 Nov 2026"
@@ -359,6 +383,62 @@ export function normalizePublishedDate(
 	}
 
 	return null;
+}
+
+export function normalizePublishedDate(
+	raw: string | null | undefined,
+	nowMs: number = Date.now(),
+): string | null {
+	if (!raw) return null;
+	const trimmed = stripInvisibleChars(raw.slice(0, 120));
+	if (!trimmed) return null;
+
+	const asciiLower = toAsciiLower(trimmed);
+
+	// Expiry phrases ("Končí zítra", "Končí za 3 dny", "Ends tomorrow") belong in validThrough, not publishedAt
+	if (EXPIRY_HINT_RE.test(asciiLower)) {
+		return null;
+	}
+
+	// Update phrases ("Aktualizováno ...") belong in updatedAt unless a parenthetical publish clause is present
+	if (UPDATE_HINT_RE.test(asciiLower)) {
+		const parenthetical = /\(\s*(?:pridano|vlozeno|added|posted|published)\s+([^)]+)\)/i.exec(
+			asciiLower,
+		);
+		if (!parenthetical?.[1]) return null;
+		const inner = parenthetical[1].trim();
+		return parseRelativeOrExplicitDate(inner, inner, nowMs);
+	}
+
+	return parseRelativeOrExplicitDate(trimmed, asciiLower, nowMs);
+}
+
+export function normalizeUpdatedDate(
+	raw: string | null | undefined,
+	nowMs: number = Date.now(),
+): string | null {
+	if (!raw) return null;
+	const trimmed = stripInvisibleChars(raw.slice(0, 120));
+	if (!trimmed) return null;
+
+	const asciiLower = toAsciiLower(trimmed);
+	if (EXPIRY_HINT_RE.test(asciiLower)) {
+		return null;
+	}
+
+	// ISO 8601 date or datetime (e.g. JSON-LD dateModified)
+	if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+		const parsed = Date.parse(sanitizeIsoDate(trimmed));
+		if (!Number.isNaN(parsed)) return new Date(parsed).toISOString();
+	}
+
+	if (!UPDATE_HINT_RE.test(asciiLower)) {
+		return null;
+	}
+
+	// Strip trailing parenthetical publish clause such as "(přidáno před týdnem)"
+	const withoutParenthetical = asciiLower.replace(/\([^)]*\)/g, '').trim();
+	return parseRelativeOrExplicitDate(withoutParenthetical, withoutParenthetical, nowMs);
 }
 
 export function normalizeExpiryDate(
@@ -447,13 +527,21 @@ export function normalizeEducationLevel(raw: string | null | undefined): Educati
 	if (/\b(?:neni\s*podstatne|not\s*important|not\s*required|bez\s*pozadavku)\b/.test(lower)) {
 		return null;
 	}
-	if (/\b(?:vysokoskol|univerzit|university|bachelor|master|vs|magister|bakalar)\b/.test(lower)) {
+	if (
+		/\b(?:vysokoskol\w*|univerzit\w*|university|bachelor|master|vs|magister\w*|bakalar\w*)\b/.test(
+			lower,
+		)
+	) {
 		return 'university';
 	}
-	if (/\b(?:maturit|stredoskol|high[\s-]?school|secondary)\b/.test(lower)) {
+	if (
+		/\b(?:maturit\w*|stredoskol\w*|stredni\w*|vyssi\s*odborn\w*|high[\s-]?school|secondary)\b/.test(
+			lower,
+		)
+	) {
 		return 'high-school';
 	}
-	if (/\b(?:vyucen|odborne|vocational)\b/.test(lower)) {
+	if (/\b(?:vyucen\w*|odborn\w*|vocational)\b/.test(lower)) {
 		return 'vocational';
 	}
 	if (/\b(?:zakladni|elementary)\b/.test(lower)) {

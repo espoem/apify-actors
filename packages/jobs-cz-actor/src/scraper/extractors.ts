@@ -16,8 +16,10 @@ import {
 	normalizeExpiryDate,
 	normalizePublishedDate,
 	normalizeSalary,
+	normalizeUpdatedDate,
 	normalizeWorkMode,
 	stripInvisibleChars,
+	stripInvisibleCharsMultiline,
 } from './normalizers.ts';
 import { isJobsCzBrandedSubdomain, isJobsCzHost, sanitizeExternalUrl } from './security.ts';
 import { classifyJobsCzUrl, stripTrackingParams } from './urlCompiler.ts';
@@ -68,6 +70,7 @@ export interface JobDetailDraft {
 	readonly contactEmails: readonly string[];
 	readonly contactPhones: readonly string[];
 	readonly publishedAt: string | null;
+	readonly updatedAt: string | null;
 	readonly publishedRelativeRaw: string | null;
 	readonly validThrough: string | null;
 	readonly externalAtsUrl: string | null;
@@ -93,6 +96,7 @@ interface JsonLdJobPosting {
 	readonly title?: string;
 	readonly description?: string;
 	readonly datePosted?: string;
+	readonly dateModified?: string;
 	readonly validThrough?: string;
 	readonly employmentType?: string | readonly string[];
 	readonly jobLocationType?: string;
@@ -132,6 +136,63 @@ function cleanText(raw: string | null | undefined): string {
 	return stripInvisibleChars(raw);
 }
 
+const RESIDUAL_HTML_ENTITIES: Readonly<Record<string, string>> = {
+	'&amp;': '&',
+	'&lt;': '<',
+	'&gt;': '>',
+	'&quot;': '"',
+	'&#39;': "'",
+	'&apos;': "'",
+	'&nbsp;': ' ',
+	'&ndash;': '–',
+	'&mdash;': '—',
+	'&hellip;': '…',
+};
+
+function decodeResidualHtmlEntities(text: string): string {
+	return text.replace(
+		/&(?:amp|lt|gt|quot|#39|apos|nbsp|ndash|mdash|hellip);/gi,
+		(entity) => RESIDUAL_HTML_ENTITIES[entity.toLowerCase()] ?? entity,
+	);
+}
+
+function extractReadableHtmlText(
+	$: cheerio.CheerioAPI,
+	root?: ReturnType<cheerio.CheerioAPI>,
+): string {
+	const target = root ? root.clone() : $('body').length ? $('body').clone() : $.root().clone();
+	target.find('script, style').remove();
+	target.find('br').replaceWith('\n');
+	target.find('li').each((_idx, el) => {
+		const node = $(el);
+		const text = node.text().trimStart();
+		if (!/^[-•*]\s/.test(text)) {
+			node.prepend('- ');
+		}
+		node.after('\n');
+	});
+	target.find('ul, ol').each((_idx, el) => {
+		const node = $(el);
+		node.before('\n\n');
+		node.after('\n\n');
+	});
+	target.find('h1, h2, h3, h4, h5, h6').each((_idx, el) => {
+		const node = $(el);
+		node.before('\n\n');
+		node.after('\n');
+	});
+	target.find('p, div, section, article, blockquote').each((_idx, el) => {
+		$(el).after('\n\n');
+	});
+	target.find('tr').each((_idx, el) => {
+		$(el).after('\n');
+	});
+	target.find('td, th').each((_idx, el) => {
+		$(el).after(' ');
+	});
+	return stripInvisibleCharsMultiline(decodeResidualHtmlEntities(target.text()));
+}
+
 function resolveAbsoluteUrl(href: string | undefined, baseUrl: string): string | null {
 	if (!href) return null;
 	try {
@@ -156,8 +217,76 @@ function deriveJobIdFromUrl(url: string, fallbackAttr?: string): string {
 	return `ext-${hash.toString(16)}`;
 }
 
+const BONUS_OR_REFERRAL_RE =
+	/(?:n[aá]borov[yý]\s*(?:p[rř][ií]sp[eě]vek|bonus)|odm[eě]n[auy]\s*za\s*doporu[cč]en[ií]|doporu[cč]en[ií]|referral(?:\s*bonus)?|sign[\s-]?on(?:\s*bonus)?|signing\s*bonus|\bbonus\b)/i;
+
+const BODY_SALARY_EXCLUSION_RE =
+	/(?:n[aá]borov|za\s*doporu[cč]en|za\s*n[aá]stup|referral|sign[\s-]?on|signing\s*bonus|\bbonus|stravenk|meal\s*voucher|cafeteri|kafeteri|flexipass|benefi|p[rř][ií]sp[eě]vek|penzijn|pension|rozpo[cč]et|budget|kur[sz]|course|ob[eě]d|doprav)/i;
+
+const BODY_SALARY_CONTEXT_RE =
+	/(?:mzd[ay]|plat(?:ov[aá]\s*t[rř][ií]da)?|n[aá]stupn[ií]|hrub[aá]|salary|wage|compensation|pay\s*range|remuneration)/i;
+
 function looksLikeSalaryText(text: string): boolean {
+	if (BONUS_OR_REFERRAL_RE.test(text)) return false;
 	return /\d/.test(text) && /(?:kč|kc|czk|eur|€|usd|\$|plat|mzda|salary)/i.test(text);
+}
+
+function extractSalaryFromBodyText(text: string): string | null {
+	if (!text) return null;
+	const slice = text.slice(0, 12_000);
+	const pattern =
+		/(?:(?:od|minim[aá]ln[eě]|from)\s+)?\d[\d\s.,]{0,12}(?:\s*(?:[-–—]|až|to)\s*\d[\d\s.,]{0,12})?\s*(?:kč|czk|eur|€|usd|\$|tis\.\s*kč)(?:\s*\/\s*(?:měs(?:íc|íčně)?|month|mo|hod(?:inu)?|hr|rok|year|den|day))?/giu;
+
+	for (const match of slice.matchAll(pattern)) {
+		const candidate = cleanText(match[0]);
+		const index = match.index ?? 0;
+		const contextBefore = slice.slice(Math.max(0, index - 120), index);
+		const localWindow = slice.slice(Math.max(0, index - 80), index + match[0].length + 40);
+
+		if (BODY_SALARY_EXCLUSION_RE.test(localWindow)) continue;
+		if (!BODY_SALARY_CONTEXT_RE.test(contextBefore)) continue;
+
+		const parsed = normalizeSalary(candidate);
+		if (parsed.salaryMin === null) continue;
+		if (
+			parsed.salaryCurrency === 'CZK' &&
+			parsed.salaryMin < 15_000 &&
+			!(parsed.salaryPeriod === 'hour' && parsed.salaryMin >= 150)
+		) {
+			continue;
+		}
+		return candidate;
+	}
+	return null;
+}
+
+const CONTACT_ROLE_NOISE_RE =
+	/\b(?:manager|specialist|recruiter|hr|talent|acquisition|director|lead|head|coordinator|consultant|partner|assistant|executive|officer|emea|cee)\b/i;
+
+function sanitizeCapybaraContactParts(contactObj: {
+	readonly titleBefore?: string | null;
+	readonly firstName?: string | null;
+	readonly middleName?: string | null;
+	readonly surname?: string | null;
+	readonly titleAfter?: string | null;
+}): string[] {
+	const cleanFirst = cleanText(contactObj.firstName).replace(/,+$/, '').trim();
+	const rawMiddle = cleanText(contactObj.middleName);
+	const cleanMiddle =
+		rawMiddle &&
+		!rawMiddle.includes(',') &&
+		!CONTACT_ROLE_NOISE_RE.test(rawMiddle) &&
+		rawMiddle.split(/\s+/).length <= 2
+			? rawMiddle
+			: '';
+
+	return [
+		cleanText(contactObj.titleBefore),
+		cleanFirst,
+		cleanMiddle,
+		cleanText(contactObj.surname),
+		cleanText(contactObj.titleAfter),
+	].filter(Boolean);
 }
 
 function extractTitleAndEmployerSuffix(rawTitle: string): {
@@ -675,8 +804,7 @@ export function extractJobDetail(
 	let descriptionText = '';
 	if (jsonLd?.description) {
 		const desc$ = cheerio.load(jsonLd.description);
-		desc$('script, style').remove();
-		descriptionText = cleanText(desc$.text());
+		descriptionText = extractReadableHtmlText(desc$);
 	}
 	if (descriptionText.length < 40) {
 		const descContainer = $(
@@ -687,18 +815,18 @@ export function extractJobDetail(
 		descContainer
 			.find('script, style, nav, footer, [data-test*="modal"], .accessibility-hidden, .sr-only')
 			.remove();
-		const domDesc = cleanText(descContainer.text()).replace(
-			/^(?:Pracovní nabídka|Job offer)\s*/i,
-			'',
-		);
+		const domDesc = extractReadableHtmlText($, descContainer)
+			.replace(/^(?:Pracovní nabídka|Job offer)\s*/i, '')
+			.trim();
 		if (domDesc.length > descriptionText.length) {
 			descriptionText = domDesc;
 		}
 	}
 	if (descriptionText.length < 40) {
-		const metaDesc =
+		const metaDesc = decodeResidualHtmlEntities(
 			cleanText($('meta[property="og:description"]').attr('content')) ||
-			cleanText($('meta[name="description"]').attr('content'));
+				cleanText($('meta[name="description"]').attr('content')),
+		);
 		if (metaDesc.length > descriptionText.length) {
 			descriptionText = metaDesc;
 		}
@@ -767,6 +895,7 @@ export function extractJobDetail(
 		infoItems.salary ||
 		options.cardFallback?.salaryRaw ||
 		titleSalaryHint ||
+		extractSalaryFromBodyText(descriptionText) ||
 		null;
 
 	// Work mode & employment types (include benefits & search card tags!)
@@ -819,6 +948,9 @@ export function extractJobDetail(
 		normalizePublishedDate(jsonLd?.datePosted, nowMs) ??
 		normalizePublishedDate($('time[datetime]').first().attr('datetime'), nowMs) ??
 		normalizePublishedDate(publishedRelativeRaw, nowMs);
+	const updatedAt =
+		normalizeUpdatedDate(jsonLd?.dateModified, nowMs) ??
+		normalizeUpdatedDate(publishedRelativeRaw, nowMs);
 	const validThrough =
 		normalizeExpiryDate(jsonLd?.validThrough, nowMs) ??
 		normalizeExpiryDate(publishedRelativeRaw, nowMs);
@@ -904,6 +1036,7 @@ export function extractJobDetail(
 		contactEmails: contacts.contactEmails,
 		contactPhones: contacts.contactPhones,
 		publishedAt,
+		updatedAt,
 		publishedRelativeRaw,
 		validThrough,
 		externalAtsUrl,
@@ -966,20 +1099,19 @@ export function extractCapybaraJobDetail(
 	const descChunks: string[] = [];
 	if (jobAd.content?.htmlContent) {
 		const d$ = cheerio.load(jobAd.content.htmlContent);
-		d$('script, style').remove();
-		const text = cleanText(d$.text());
+		const text = extractReadableHtmlText(d$);
 		if (text) descChunks.push(text);
 	}
 	for (const section of jobAd.content?.sections ?? []) {
-		const sTitle = cleanText(section.title);
-		const sBody = section.text ? cleanText(cheerio.load(section.text).text()) : '';
+		const sTitle = decodeResidualHtmlEntities(cleanText(section.title));
+		const sBody = section.text ? extractReadableHtmlText(cheerio.load(section.text)) : '';
 		if (sTitle && sBody) {
-			descChunks.push(`${sTitle}: ${sBody}`);
+			descChunks.push(`${sTitle}\n${sBody}`);
 		} else if (sBody) {
 			descChunks.push(sBody);
 		}
 	}
-	const descriptionText = descChunks.join(' ').trim();
+	const descriptionText = descChunks.join('\n\n').trim();
 
 	// Benefits & Categories
 	const benefits = Array.from(
@@ -1007,7 +1139,10 @@ export function extractCapybaraJobDetail(
 			min !== max ? `${min} – ${max} ${currency} / ${period}` : `${min} ${currency} / ${period}`;
 	}
 	if (!salaryRaw) {
-		salaryRaw = options.cardFallback?.salaryRaw ?? (looksLikeSalaryText(title) ? title : null);
+		salaryRaw =
+			options.cardFallback?.salaryRaw ??
+			(looksLikeSalaryText(title) ? title : null) ??
+			extractSalaryFromBodyText(descriptionText);
 	}
 
 	// Employment types, work mode, education, languages
@@ -1039,23 +1174,12 @@ export function extractCapybaraJobDetail(
 	const publishedAt =
 		normalizePublishedDate(jobAd.validFrom, nowMs) ??
 		normalizePublishedDate(publishedRelativeRaw, nowMs);
+	const updatedAt = normalizeUpdatedDate(publishedRelativeRaw, nowMs);
 	const validThrough = normalizeExpiryDate(publishedRelativeRaw, nowMs);
 
 	// Recruiter Contacts
 	const contactObj = jobAd.employer?.contact ?? jobAd.footer?.contact;
-	const contactParts: string[] = contactObj
-		? (
-				[
-					'titleBefore' in contactObj ? contactObj.titleBefore : null,
-					contactObj.firstName,
-					'middleName' in contactObj ? contactObj.middleName : null,
-					contactObj.surname,
-					'titleAfter' in contactObj ? contactObj.titleAfter : null,
-				] as readonly (string | null | undefined)[]
-			)
-				.map((part) => cleanText(part))
-				.filter(Boolean)
-		: [];
+	const contactParts: string[] = contactObj ? sanitizeCapybaraContactParts(contactObj) : [];
 	const explicitContactName = contactParts.length > 0 ? contactParts.join(' ') : null;
 	const explicitPhones = [jobAd.employer?.phone, jobAd.footer?.phone]
 		.map((p) => cleanText(p))
@@ -1118,6 +1242,7 @@ export function extractCapybaraJobDetail(
 		contactEmails: contacts.contactEmails,
 		contactPhones: contacts.contactPhones,
 		publishedAt,
+		updatedAt,
 		publishedRelativeRaw,
 		validThrough,
 		externalAtsUrl: null,
@@ -1194,6 +1319,7 @@ export function composeNormalizedJobRecord(
 		contactEmails: draft.contactEmails,
 		contactPhones: draft.contactPhones,
 		publishedAt: draft.publishedAt,
+		updatedAt: draft.updatedAt,
 		publishedRelativeRaw: draft.publishedRelativeRaw,
 		validThrough: draft.validThrough,
 		status,

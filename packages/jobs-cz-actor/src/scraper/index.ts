@@ -85,6 +85,7 @@ export {
 	normalizeExpiryDate,
 	normalizePublishedDate,
 	normalizeSalary,
+	normalizeUpdatedDate,
 	normalizeWorkMode,
 	stripInvisibleChars,
 	type ParsedContacts,

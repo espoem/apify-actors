@@ -30,7 +30,11 @@ function isAllowedJobsCzHostname(hostname: string): boolean {
 export function isPrivateOrReservedIp(host: string): boolean {
 	const clean = host.replace(/^\[|\]$/g, '').toLowerCase();
 
-	if (clean === '::1' || clean === '::' || clean.startsWith('fc') || clean.startsWith('fd')) {
+	if (
+		clean === '::1' ||
+		clean === '::' ||
+		(clean.includes(':') && (clean.startsWith('fc') || clean.startsWith('fd')))
+	) {
 		return true;
 	}
 	if (clean.startsWith('fe80:') || clean.startsWith('::ffff:')) {
@@ -229,6 +233,7 @@ const CSV_COLUMNS: readonly (keyof NormalizedJobRecord)[] = [
 	'contactEmails',
 	'contactPhones',
 	'publishedAt',
+	'updatedAt',
 	'url',
 	'applyUrl',
 ];

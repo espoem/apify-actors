@@ -15,9 +15,11 @@ import {
 	isPrivateOrReservedIp,
 	makeFriendlyRateLimiter,
 	neutralizeCsvFormula,
+	normalizeEducationLevel,
 	normalizeExpiryDate,
 	normalizePublishedDate,
 	normalizeSalary,
+	normalizeUpdatedDate,
 	parseActorInput,
 	parseActorInputEffect,
 	parseRetryAfterMs,
@@ -400,5 +402,189 @@ describe('Jobs.cz Deep-Module Scraper (Effect v4)', () => {
 		);
 		expect(capped.records.length).toBeLessThanOrEqual(3);
 		expect(capped.telemetry.ppeCharges.limitReached).toBe(true);
+	});
+
+	it('prevents 1000x salaryMax inflation on unspaced Kč ranges and classifies Czech secondary education accurately', () => {
+		// Regression cases from dataset IDs 2001551228, 2001546000, 2001481055, 2001166269
+		const cases: ReadonlyArray<readonly [string, number, number]> = [
+			['45000 – 72000 Kč / měsíc', 45_000, 72_000],
+			['38000 – 47000 Kč / měsíc', 38_000, 47_000],
+			['41000 – 46000 Kč / měsíc', 41_000, 46_000],
+		];
+		for (const [raw, expectedMin, expectedMax] of cases) {
+			const parsed = normalizeSalary(raw);
+			expect(parsed.salaryMin).toBe(expectedMin);
+			expect(parsed.salaryMax).toBe(expectedMax);
+			expect(parsed.salaryCurrency).toBe('CZK');
+			expect(parsed.salaryPeriod).toBe('month');
+		}
+
+		expect(normalizeEducationLevel('Střední odborné')).toBe('high-school');
+		expect(normalizeEducationLevel('Úplné střední odborné')).toBe('high-school');
+		expect(normalizeEducationLevel('Vyšší odborné')).toBe('high-school');
+		expect(normalizeEducationLevel('Středoškolské s maturitou')).toBe('high-school');
+		expect(normalizeEducationLevel('Vysokoškolské')).toBe('university');
+		expect(normalizeEducationLevel('Univerzitní')).toBe('university');
+		expect(normalizeEducationLevel('Bakalářské')).toBe('university');
+		expect(normalizeEducationLevel('Magisterské')).toBe('university');
+		expect(normalizeEducationLevel('Vyučení')).toBe('vocational');
+		expect(normalizeEducationLevel('Odborné vyučení')).toBe('vocational');
+
+		const shorthandK = normalizeSalary('75-95k CZK / month');
+		expect(shorthandK.salaryMin).toBe(75_000);
+		expect(shorthandK.salaryMax).toBe(95_000);
+
+		expect(isPrivateOrReservedIp('fd.example.com')).toBe(false);
+		expect(isPrivateOrReservedIp('fc00::1')).toBe(true);
+		expect(isPrivateOrReservedIp('fd12:3456::1')).toBe(true);
+	});
+
+	it('reserves rate limiter slots synchronously for concurrent callers', async () => {
+		let fakeNow = 10_000;
+		const sleeps: number[] = [];
+		const limiter = makeFriendlyRateLimiter({
+			minDelayMs: 600,
+			jitterRatio: 0,
+			maxBackoffMs: 10_000,
+			nowImpl: () => fakeNow,
+			randomImpl: () => 0,
+			sleepImpl: async (ms) => {
+				sleeps.push(ms);
+			},
+		});
+
+		const [w1, w2, w3] = await Promise.all([
+			Effect.runPromise(limiter.acquireSlot('www.jobs.cz')),
+			Effect.runPromise(limiter.acquireSlot('www.jobs.cz')),
+			Effect.runPromise(limiter.acquireSlot('www.jobs.cz')),
+		]);
+		expect([w1, w2, w3]).toEqual([0, 600, 1200]);
+		expect(sleeps).toEqual([600, 1200]);
+	});
+
+	it('ignores title referral bonuses, extracts body salary fallback without voucher false positives, preserves description blocks, and cleans contact middleName titles', () => {
+		const fixedNow = Date.UTC(2026, 11, 1, 12, 0, 0);
+
+		// Dataset ID 2001530825: referral/sign-on bonus in title must NOT become salaryRaw
+		const referralHtml = `<html lang="cs"><body>
+			<h1>PROJEKTANT - náborový příspěvek ve výši 50.000 Kč</h1>
+			<div data-test="jd-info-item"><span class="accessibility-hidden">Společnost</span><p>Projekce s.r.o.</p></div>
+			<div data-test="jd-body-richtext">
+				<h3>Náplň práce</h3>
+				<p>Práce na významných stavebních projektech.</p>
+				<ul><li>Stravenková karta 180 Kč</li><li>Odměnu za doporučení nového kolegy 20 000 Kč</li><li>Flexibilní benefity až 24 000 Kč ročně</li></ul>
+			</div>
+		</body></html>`;
+		const referralDraft = extractJobDetail(referralHtml, 'https://www.jobs.cz/rpd/2001530825/', {
+			nowMs: fixedNow,
+		});
+		const referralRec = composeNormalizedJobRecord(referralDraft, new Date(fixedNow).toISOString());
+		expect(referralRec.salaryRaw).toBeNull();
+		expect(referralRec.salaryMin).toBeNull();
+		expect(referralRec.salaryMax).toBeNull();
+		expect(referralRec.descriptionText).toContain('Náplň práce\n');
+		expect(referralRec.descriptionText).toContain('projektech.\n\n- Stravenková karta');
+		expect(referralRec.descriptionText).not.toContain('projektech.Stravenková');
+
+		// Dataset ID 2001516542: body-text salary fallback when salaryRaw is missing
+		const bodySalaryHtml = `<html lang="cs"><body>
+			<h1>DevSecOps Engineer a Operations Engineer</h1>
+			<div data-test="jd-info-item"><span class="accessibility-hidden">Společnost</span><p>NÚKIB</p></div>
+			<div data-test="jd-body-richtext">
+				<p>Správa infrastruktury a vývoj nástrojů.</p>
+				<p>Platová třída – v závislosti na délce praxe v daném oboru a se započítáním zvláštního příplatku minimálně 38 590 až 53 800 Kč; po zapracování osobní ohodnocení.</p>
+			</div>
+		</body></html>`;
+		const bodySalaryDraft = extractJobDetail(
+			bodySalaryHtml,
+			'https://www.jobs.cz/rpd/2001516542/',
+			{ nowMs: fixedNow },
+		);
+		const bodySalaryRec = composeNormalizedJobRecord(
+			bodySalaryDraft,
+			new Date(fixedNow).toISOString(),
+		);
+		expect(bodySalaryRec.salaryMin).toBe(38_590);
+		expect(bodySalaryRec.salaryMax).toBe(53_800);
+		expect(bodySalaryRec.salaryCurrency).toBe('CZK');
+		expect(bodySalaryRec.salaryPeriod).toBe('month');
+
+		// Dataset IDs 2001562877 / 2001546755: Capybara double-encoded &amp; + middleName role leakage
+		const capyEdgeDraft = extractCapybaraJobDetail(
+			{
+				id: '2001562877',
+				title: 'IT Security & Service Specialist',
+				languageIso: 'cs',
+				content: {
+					htmlContent:
+						'<p>Interní R&amp;amp;D centrum pro Auto Slice &amp;amp; View.</p><p>Druhý odstavec.</p>',
+					sections: [
+						{ title: 'Co nabízíme', text: '<ul><li>Notebook</li><li>Home office</li></ul>' },
+					],
+				},
+				employer: {
+					companyName: 'Siemens',
+					contact: {
+						firstName: 'Jana,',
+						middleName: 'EMEA HR Manager',
+						surname: 'Vanšurová',
+					},
+				},
+			},
+			'https://siemens.jobs.cz/vacancy-detail?id=2001562877',
+			{ extractContacts: true, nowMs: fixedNow },
+		);
+		const capyEdgeRec = composeNormalizedJobRecord(capyEdgeDraft, new Date(fixedNow).toISOString());
+		expect(capyEdgeRec.descriptionText).toContain('Interní R&D centrum pro Auto Slice & View.');
+		expect(capyEdgeRec.descriptionText).not.toContain('&amp;');
+		expect(capyEdgeRec.descriptionText).toContain('View.\n\nDruhý odstavec.');
+		expect(capyEdgeRec.descriptionText).toContain('Co nabízíme\n- Notebook\n- Home office');
+		expect(capyEdgeRec.contactName).toBe('Jana Vanšurová');
+	});
+
+	it('parses updatedAt separately from publishedAt and supports relative hour/minute phrases', () => {
+		const fixedNow = Date.UTC(2026, 11, 2, 12, 0, 0);
+
+		expect(normalizeUpdatedDate('Aktualizováno dnes', fixedNow)).toBe(
+			new Date(fixedNow).toISOString(),
+		);
+		expect(normalizePublishedDate('Aktualizováno dnes', fixedNow)).toBeNull();
+
+		expect(normalizeUpdatedDate('Aktualizováno před hodinou', fixedNow)).toBe(
+			new Date(fixedNow - 3_600_000).toISOString(),
+		);
+		expect(normalizePublishedDate('Aktualizováno před hodinou', fixedNow)).toBeNull();
+
+		expect(normalizeUpdatedDate('Aktualizováno včera (přidáno před týdnem)', fixedNow)).toBe(
+			new Date(fixedNow - 86_400_000).toISOString(),
+		);
+		expect(normalizePublishedDate('Aktualizováno včera (přidáno před týdnem)', fixedNow)).toBe(
+			new Date(fixedNow - 7 * 86_400_000).toISOString(),
+		);
+
+		expect(normalizePublishedDate('Přidáno před 23 minutami', fixedNow)).toBe(
+			new Date(fixedNow - 23 * 60_000).toISOString(),
+		);
+		expect(normalizeUpdatedDate('Přidáno před 23 minutami', fixedNow)).toBeNull();
+
+		expect(normalizePublishedDate('15 minutes ago', fixedNow)).toBe(
+			new Date(fixedNow - 15 * 60_000).toISOString(),
+		);
+		expect(normalizePublishedDate('an hour ago', fixedNow)).toBe(
+			new Date(fixedNow - 3_600_000).toISOString(),
+		);
+
+		const updatedBadgeHtml = `<html lang="cs"><body>
+			<h1>TypeScript Engineer</h1>
+			<div data-test="jd-info-item"><span class="accessibility-hidden">Společnost</span><p>Acme s.r.o.</p></div>
+			<div data-test="jd-published">Aktualizováno včera (přidáno před týdnem)</div>
+			<div data-test="jd-body-richtext"><p>Vývoj interních nástrojů v TypeScriptu.</p></div>
+		</body></html>`;
+		const draft = extractJobDetail(updatedBadgeHtml, 'https://www.jobs.cz/rpd/2001999999/', {
+			nowMs: fixedNow,
+		});
+		const record = composeNormalizedJobRecord(draft, new Date(fixedNow).toISOString());
+		expect(record.updatedAt).toBe(new Date(fixedNow - 86_400_000).toISOString());
+		expect(record.publishedAt).toBe(new Date(fixedNow - 7 * 86_400_000).toISOString());
 	});
 });

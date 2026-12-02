@@ -97,14 +97,15 @@ export function makeFriendlyRateLimiter(config: FriendlyRateLimiterConfig): Frie
 				const targetTime = Math.max(minNext, backoffUntil);
 				const waitMs = Math.max(0, targetTime - current);
 
+				// Reserve slot synchronously before sleeping so concurrent callers honor spacing
+				lastRequestByHost.set(normalizedHost, targetTime);
+				totalAcquisitions += 1;
+				totalDelayMs += waitMs;
+
 				if (waitMs > 0) {
 					await sleep(waitMs);
 				}
 
-				const completedAt = now();
-				lastRequestByHost.set(normalizedHost, completedAt);
-				totalAcquisitions += 1;
-				totalDelayMs += waitMs;
 				return waitMs;
 			}),
 

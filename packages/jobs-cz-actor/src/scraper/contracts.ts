@@ -156,6 +156,7 @@ export interface NormalizedJobRecord {
 	readonly contactEmails: readonly string[];
 	readonly contactPhones: readonly string[];
 	readonly publishedAt: string | null;
+	readonly updatedAt: string | null;
 	readonly publishedRelativeRaw: string | null;
 	readonly validThrough: string | null;
 	readonly status: 'active' | 'expired';

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { CheerioCrawler, type ProxyConfiguration } from 'crawlee';
+import { CheerioCrawler, RequestQueue, type ProxyConfiguration } from 'crawlee';
 import { Effect, Layer } from 'effect';
 import { detectCapybaraMicrosite, fetchCapybaraJobAd } from './capybara.ts';
 import {
@@ -279,10 +279,39 @@ async function fetchExternalAtsSafely(
 			},
 		});
 		if (!response.ok) return null;
+		const maxBytes = 2_000_000;
 		const contentLength = Number.parseInt(response.headers.get('content-length') ?? '0', 10);
-		if (contentLength > 2_000_000) return null;
-		const text = await response.text();
-		return text.slice(0, 2_000_000);
+		if (contentLength > maxBytes) return null;
+
+		if (!response.body) {
+			const text = await response.text();
+			return text.slice(0, maxBytes);
+		}
+
+		const reader = response.body.getReader();
+		const chunks: Uint8Array[] = [];
+		let totalBytes = 0;
+		while (true) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			if (!value) continue;
+			const remaining = maxBytes - totalBytes;
+			if (value.byteLength >= remaining) {
+				chunks.push(value.subarray(0, remaining));
+				totalBytes += remaining;
+				await reader.cancel().catch(() => undefined);
+				break;
+			}
+			chunks.push(value);
+			totalBytes += value.byteLength;
+		}
+		const merged = new Uint8Array(totalBytes);
+		let offset = 0;
+		for (const chunk of chunks) {
+			merged.set(chunk, offset);
+			offset += chunk.byteLength;
+		}
+		return new TextDecoder().decode(merged);
 	} catch {
 		return null;
 	} finally {
@@ -345,7 +374,9 @@ function runLiveCrawlerEffect(
 
 			emitProgress('Fetching Jobs.cz search pages');
 
+			const requestQueue = await RequestQueue.open(`jobs-cz-${randomUUID()}`);
 			const crawler = new CheerioCrawler({
+				requestQueue,
 				proxyConfiguration: options.proxyConfiguration,
 				maxConcurrency: input.maxConcurrency,
 				maxRequestRetries: 3,
@@ -524,7 +555,11 @@ function runLiveCrawlerEffect(
 				},
 			});
 
-			await crawler.run(safeSeeds);
+			try {
+				await crawler.run(safeSeeds);
+			} finally {
+				await requestQueue.drop().catch(() => undefined);
+			}
 		};
 
 		const primaryTargets = buildSearchUrls(input);
