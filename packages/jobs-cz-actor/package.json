@@ -26,6 +26,7 @@
     }
   },
   "scripts": {
+    "start": "node src/actor/main.ts",
     "start:actor": "node src/actor/main.ts",
     "pack:sdk": "vp pack",
     "typecheck": "tsc --noEmit"

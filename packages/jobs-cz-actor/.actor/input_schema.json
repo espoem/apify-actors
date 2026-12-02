@@ -79,13 +79,19 @@
 		"salaryCurrency": {
 			"title": "Salary Currency",
 			"type": "string",
+			"description": "Currency used for the minimum monthly salary threshold.",
+			"editor": "select",
 			"enum": ["CZK", "EUR", "USD"],
+			"enumTitles": ["Czech Koruna (CZK)", "Euro (EUR)", "US Dollar (USD)"],
 			"default": "CZK"
 		},
 		"educationLevel": {
 			"title": "Minimum Education Level",
 			"type": "string",
+			"description": "Minimum education requirement to filter job listings.",
+			"editor": "select",
 			"enum": ["any", "elementary", "secondary", "high-school", "vocational", "university"],
+			"enumTitles": ["Any", "Elementary", "Secondary", "High School", "Vocational", "University"],
 			"default": "any"
 		},
 		"requiredLanguages": {
@@ -112,7 +118,10 @@
 		"sortBy": {
 			"title": "Sort Order",
 			"type": "string",
+			"description": "Order in which Jobs.cz returns search results.",
+			"editor": "select",
 			"enum": ["relevance", "date", "salary"],
+			"enumTitles": ["Relevance", "Date (Newest First)", "Salary"],
 			"default": "date"
 		},
 		"maxItems": {

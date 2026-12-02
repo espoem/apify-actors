@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-sdk
+coverage
+storage
+.git
+.env
+.env.*
+.DS_Store
+*.log
+src/**/*.test.ts
