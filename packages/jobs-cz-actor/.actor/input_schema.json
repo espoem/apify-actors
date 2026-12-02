@@ -1,0 +1,191 @@
+{
+	"title": "Jobs.cz Scraper Input",
+	"description": "Configure structured Jobs.cz search facets (Czech or English mutation), direct start URLs, incremental windows, friendly rate limiting, and Pay-Per-Event guardrails.",
+	"type": "object",
+	"schemaVersion": 1,
+	"properties": {
+		"startUrls": {
+			"title": "Direct Start URLs",
+			"type": "array",
+			"description": "Optional direct Jobs.cz search, category, or job detail (/rpd/{id}/) URLs. Accepts both Czech (/prace/) and English (/en/) mutations.",
+			"editor": "requestListSources",
+			"default": []
+		},
+		"searchQueries": {
+			"title": "Search Keywords",
+			"type": "array",
+			"description": "Job titles, technologies, or keywords to query on Jobs.cz (e.g., TypeScript, Data Engineer).",
+			"editor": "stringList",
+			"default": ["TypeScript"]
+		},
+		"locations": {
+			"title": "Locations (Cities or Regions)",
+			"type": "array",
+			"description": "Czech cities or regions (e.g., Praha, Brno, Ostrava, Plzen).",
+			"editor": "stringList",
+			"default": ["Praha"]
+		},
+		"radiusKm": {
+			"title": "Commute Radius (km)",
+			"type": "integer",
+			"description": "Search radius around each selected location in kilometers (0 to 100).",
+			"minimum": 0,
+			"maximum": 100,
+			"default": 20
+		},
+		"languageMutation": {
+			"title": "Jobs.cz Language Mutation",
+			"type": "string",
+			"description": "Target Czech (/prace/), English (/en/jobs/), or auto-select based on query and locale.",
+			"editor": "select",
+			"enum": ["auto", "cs", "en"],
+			"enumTitles": ["Auto (Smart CZ/EN)", "Czech (jobs.cz/prace)", "English (jobs.cz/en/jobs)"],
+			"default": "auto"
+		},
+		"fallbackToAlternateLanguage": {
+			"title": "Fallback to Alternate Language Mutation",
+			"type": "boolean",
+			"description": "When enabled, automatically queries the alternate language mutation if the primary mutation yields fewer listings than requested or misses detail fields.",
+			"default": true
+		},
+		"categories": {
+			"title": "Job Categories / Fields",
+			"type": "array",
+			"description": "Jobs.cz professional fields (e.g., it-vyvoj-aplikaci-a-systemu, finance, marketing).",
+			"editor": "stringList",
+			"default": []
+		},
+		"employmentTypes": {
+			"title": "Employment & Contract Types",
+			"type": "array",
+			"description": "Filter by contract type: full-time (HPP), part-time, contractor (ICO), internship, or temporary (brigada).",
+			"editor": "stringList",
+			"default": []
+		},
+		"workModes": {
+			"title": "Work Modes",
+			"type": "array",
+			"description": "Filter by work arrangement: on-site, hybrid, or remote.",
+			"editor": "stringList",
+			"default": []
+		},
+		"salaryMin": {
+			"title": "Minimum Monthly Salary (CZK)",
+			"type": "integer",
+			"description": "Optional minimum salary threshold normalized to monthly CZK.",
+			"minimum": 0,
+			"maximum": 1000000
+		},
+		"salaryCurrency": {
+			"title": "Salary Currency",
+			"type": "string",
+			"enum": ["CZK", "EUR", "USD"],
+			"default": "CZK"
+		},
+		"educationLevel": {
+			"title": "Minimum Education Level",
+			"type": "string",
+			"enum": ["any", "elementary", "secondary", "high-school", "vocational", "university"],
+			"default": "any"
+		},
+		"requiredLanguages": {
+			"title": "Required Languages",
+			"type": "array",
+			"description": "Languages required for the role (e.g., English, Czech, German).",
+			"editor": "stringList",
+			"default": []
+		},
+		"employer": {
+			"title": "Employer Filter",
+			"type": "string",
+			"description": "Optional employer or recruiting agency name filter.",
+			"editor": "textfield"
+		},
+		"publishedWithinDays": {
+			"title": "Incremental Window (Days)",
+			"type": "integer",
+			"description": "Only keep listings published within the last N days. Set to 0 to disable incremental date filtering.",
+			"minimum": 0,
+			"maximum": 365,
+			"default": 14
+		},
+		"sortBy": {
+			"title": "Sort Order",
+			"type": "string",
+			"enum": ["relevance", "date", "salary"],
+			"default": "date"
+		},
+		"maxItems": {
+			"title": "Maximum Items",
+			"type": "integer",
+			"description": "Hard cap on normalized job listings pushed to the dataset.",
+			"minimum": 1,
+			"maximum": 5000,
+			"default": 50
+		},
+		"maxPagesPerSearch": {
+			"title": "Max Pages Per Search URL",
+			"type": "integer",
+			"description": "Safety limit on search result pages paginated per start URL.",
+			"minimum": 1,
+			"maximum": 100,
+			"default": 5
+		},
+		"deduplicateAcrossRuns": {
+			"title": "Deduplicate Across Runs",
+			"type": "boolean",
+			"description": "Persist seen jobIds in a named Apify Key-Value Store so scheduled incremental runs skip previously scraped listings.",
+			"default": false
+		},
+		"deduplicationStoreName": {
+			"title": "Deduplication Store Name",
+			"type": "string",
+			"description": "Named Apify Key-Value Store used when deduplicateAcrossRuns is enabled.",
+			"editor": "textfield",
+			"default": "jobs-cz-seen-ids"
+		},
+		"followExternalAts": {
+			"title": "Follow Branded Microsites & External ATS",
+			"type": "boolean",
+			"description": "Enrich listings that redirect to employer microsites or external ATS portals (strictly guarded by SSRF allow/block rules).",
+			"default": true
+		},
+		"extractContacts": {
+			"title": "Extract Recruiter Emails & Phones",
+			"type": "boolean",
+			"description": "Extract deduplicated recruiter email addresses and phone numbers while filtering noreply/system addresses.",
+			"default": true
+		},
+		"maxConcurrency": {
+			"title": "Max Friendly Concurrency",
+			"type": "integer",
+			"description": "Maximum simultaneous HTTP requests (kept polite by default).",
+			"minimum": 1,
+			"maximum": 10,
+			"default": 3
+		},
+		"requestDelayMs": {
+			"title": "Friendly Request Delay (ms)",
+			"type": "integer",
+			"description": "Minimum polite delay between requests per host, with randomized jitter applied automatically.",
+			"minimum": 100,
+			"maximum": 10000,
+			"default": 600
+		},
+		"enablePayPerEvent": {
+			"title": "Enable Pay-Per-Event Charging",
+			"type": "boolean",
+			"description": "Record and charge Apify PPE events (job-listing-scraped, external-ats-enriched) honoring user spending caps.",
+			"default": true
+		},
+		"proxyConfiguration": {
+			"title": "Proxy Configuration",
+			"type": "object",
+			"description": "Apify Proxy or custom proxy URLs.",
+			"editor": "proxy",
+			"default": {
+				"useApifyProxy": true
+			}
+		}
+	}
+}

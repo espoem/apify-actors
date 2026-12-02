@@ -1,0 +1,44 @@
+amends "hk:/Config.pkl"
+import "hk:/Builtins.pkl"
+
+steps {
+	["vp-fmt"] = {
+		glob = List("packages/**/*.ts", "apps/**/*.ts", "apps/**/*.tsx", "vite.config.ts")
+		check = "bun x vp fmt --check {{files}}"
+		fix = "bun x vp fmt {{files}}"
+	}
+
+	["vp-check"] = {
+		depends = "vp-fmt"
+		glob = List("packages/**/*.ts", "apps/**/*.ts", "apps/**/*.tsx", "vite.config.ts")
+		check = "bun x vp check"
+	}
+
+	["vp-test"] = {
+		depends = "vp-check"
+		glob = List("packages/**/*.ts", "apps/**/*.ts", "apps/**/*.tsx")
+		check = "bun x vp test run"
+	}
+
+	["trailing-whitespace"] = Builtins.trailing_whitespace
+	["newlines"] = Builtins.newlines
+}
+
+hooks {
+	["pre-commit"] {
+		fix = true
+		steps {
+			["vp-fmt"] = {}
+			["vp-check"] = {}
+			["trailing-whitespace"] = {}
+			["newlines"] = {}
+		}
+	}
+
+	["pre-push"] {
+		steps {
+			["vp-check"] = {}
+			["vp-test"] = {}
+		}
+	}
+}

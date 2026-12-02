@@ -1,0 +1,48 @@
+[tools]
+node = "26"
+hk = "latest"
+"npm:apify-cli" = "latest"
+
+[env]
+APIFY_LOCAL_STORAGE_DIR = "./storage"
+NODE_ENV = "development"
+
+[tasks.setup]
+description = "Install workspace dependencies (including Vite+) and configure hk git hooks"
+run = ["bun install", "hk install --mise"]
+
+[tasks.fmt]
+description = "Format TypeScript and TSX sources with Vite+ Oxfmt (hard tabs)"
+run = "bun run fmt"
+
+[tasks.fmt-check]
+description = "Verify hard-tab formatting with Vite+ Oxfmt"
+run = "bun run fmt:check"
+
+[tasks.lint]
+description = "Run Vite+ unified check (Oxfmt, type-aware Oxlint, and typecheck)"
+run = "bun run lint"
+
+[tasks.test]
+description = "Run Vitest unit tests via Vite+"
+run = "bun run test"
+
+[tasks.test-coverage]
+description = "Run Vitest unit tests with V8 coverage report"
+run = "bun run test:coverage"
+
+[tasks.pack]
+description = "Bundle the Jobs.cz TypeScript SDK as ESM + .d.ts via vp pack"
+run = "bun run pack:sdk"
+
+[tasks.check]
+description = "Run full Vite+ verification gate (format, type-aware lint, typecheck, Vitest)"
+run = "bun run check"
+
+[tasks.actor-run]
+description = "Execute the Jobs.cz Apify Actor locally"
+run = "bun run start:actor"
+
+[tasks.workbench]
+description = "Start the local SolidJS 2.x Actor Workbench and Fastify v5 API on port 3000"
+run = "bun run dev"

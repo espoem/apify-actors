@@ -1,0 +1,12 @@
+node_modules/
+build/
+dist/
+dist-sdk/
+coverage/
+storage/
+.DS_Store
+*.log
+.env*
+!.env.example
+.playwright-cli/
+.scratch/

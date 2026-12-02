@@ -1,0 +1,34 @@
+{
+  "name": "@espoem/jobs-cz-actor",
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist-sdk/index.d.mts",
+      "import": "./dist-sdk/index.mjs",
+      "default": "./src/scraper/index.ts"
+    },
+    "./contracts": "./src/scraper/contracts.ts",
+    "./security": "./src/scraper/security.ts"
+  },
+  "scripts": {
+    "start:actor": "node src/actor/main.ts",
+    "pack:sdk": "vp pack",
+    "typecheck": "tsc --noEmit",
+    "clean": "rm -rf dist-sdk coverage storage"
+  },
+  "dependencies": {
+    "apify": "4.0.0-rc.2",
+    "cheerio": "1.2.0",
+    "crawlee": "4.0.0-rc.3",
+    "effect": "4.1.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "typescript": "^7.0.2",
+    "vite-plus": "^1.8.0"
+  }
+}

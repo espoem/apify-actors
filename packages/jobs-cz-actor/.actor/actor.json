@@ -1,0 +1,15 @@
+{
+	"actorSpecification": 1,
+	"name": "jobs-cz-scraper",
+	"title": "Jobs.cz Scraper (Czech & English)",
+	"description": "Extract normalized job listings, salaries, benefits, geo coordinates, and recruiter contacts from Jobs.cz (Czech and English mutations) with Apify v4, Crawlee v4, Effect v4, friendly rate limiting, and Pay-Per-Event metering.",
+	"version": "1.0",
+	"meta": {
+		"templateId": "ts-crawlee-cheerio-effect-v4"
+	},
+	"dockerfile": "../Dockerfile",
+	"input": "./input_schema.json",
+	"storages": {
+		"dataset": "./dataset_schema.json"
+	}
+}

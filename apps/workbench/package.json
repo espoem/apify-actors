@@ -1,0 +1,41 @@
+{
+  "name": "@espoem/jobs-cz-workbench",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=../../.env server.ts",
+    "start": "node --env-file-if-exists=../../.env server.ts",
+    "build": "vp build",
+    "preview": "vp preview",
+    "typecheck": "tsc --noEmit",
+    "clean": "rm -rf dist coverage"
+  },
+  "dependencies": {
+    "@espoem/jobs-cz-actor": "workspace:*",
+    "@fastify/middie": "^9.4.0",
+    "@fastify/static": "^11.0.0",
+    "@solid-primitives/keyboard": "2.1.0",
+    "@solid-primitives/scheduled": "2.1.0",
+    "@solid-primitives/storage": "5.0.1",
+    "@solidjs/web": "2.0.4",
+    "@tanstack/solid-query": "6.0.0-rc.6",
+    "@tanstack/solid-table": "9.3.1",
+    "@tanstack/table-core": "9.3.1",
+    "fastify": "^5.12.8",
+    "mermaid": "12.4.1",
+    "solid-js": "2.0.4"
+  },
+  "devDependencies": {
+    "@solidjs/vite-plugin": "3.0.1",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^26.0.0",
+    "autoprefixer": "^10.4.21",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^7.0.2",
+    "vite-plus": "^1.8.0"
+  }
+}

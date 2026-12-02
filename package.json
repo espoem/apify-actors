@@ -1,0 +1,35 @@
+{
+  "name": "apify-actors-monorepo",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "bun --filter @espoem/jobs-cz-workbench dev",
+    "start": "bun --filter @espoem/jobs-cz-workbench start",
+    "start:actor": "bun --filter @espoem/jobs-cz-actor start:actor",
+    "build": "bun --filter @espoem/jobs-cz-workbench build",
+    "pack:sdk": "bun --filter @espoem/jobs-cz-actor pack:sdk",
+    "preview": "bun --filter @espoem/jobs-cz-workbench preview",
+    "clean": "rm -rf packages/*/dist packages/*/dist-sdk packages/*/coverage packages/*/storage apps/*/dist apps/*/coverage coverage storage",
+    "typecheck": "tsc --noEmit -p packages/jobs-cz-actor/tsconfig.json && tsc --noEmit -p apps/workbench/tsconfig.json",
+    "lint": "vp check",
+    "fmt": "vp fmt",
+    "fmt:check": "vp fmt --check",
+    "test": "vp test run",
+    "test:coverage": "vp test run --coverage",
+    "check": "vp check && vp test run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "@vitest/coverage-v8": "5.1.1",
+    "typescript": "^7.0.2",
+    "vite-plus": "^1.8.0"
+  }
+}

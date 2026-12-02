@@ -1,0 +1,59 @@
+{
+	"actorSpecification": 1,
+	"fields": {
+		"type": "object",
+		"properties": {
+			"jobId": { "type": "string", "title": "Job ID" },
+			"title": { "type": "string", "title": "Job Title" },
+			"company": { "type": "string", "title": "Company" },
+			"location": { "type": "string", "title": "Location" },
+			"workMode": { "type": "string", "title": "Work Mode" },
+			"languageMutation": { "type": "string", "title": "Language Mutation" },
+			"salaryMin": { "type": ["number", "null"], "title": "Salary Min" },
+			"salaryMax": { "type": ["number", "null"], "title": "Salary Max" },
+			"salaryCurrency": { "type": ["string", "null"], "title": "Currency" },
+			"salaryPeriod": { "type": ["string", "null"], "title": "Period" },
+			"publishedAt": { "type": ["string", "null"], "title": "Published At" },
+			"sourceTemplate": { "type": "string", "title": "Template" },
+			"url": { "type": "string", "title": "Listing URL" }
+		}
+	},
+	"views": {
+		"overview": {
+			"title": "Jobs.cz Overview",
+			"transformation": {
+				"fields": [
+					"jobId",
+					"title",
+					"company",
+					"location",
+					"workMode",
+					"salaryMin",
+					"salaryMax",
+					"salaryCurrency",
+					"languageMutation",
+					"sourceTemplate",
+					"publishedAt",
+					"url"
+				]
+			},
+			"display": {
+				"component": "table",
+				"properties": {
+					"jobId": { "label": "Job ID", "format": "text" },
+					"title": { "label": "Title", "format": "text" },
+					"company": { "label": "Company", "format": "text" },
+					"location": { "label": "Location", "format": "text" },
+					"workMode": { "label": "Work Mode", "format": "text" },
+					"salaryMin": { "label": "Min Salary", "format": "number" },
+					"salaryMax": { "label": "Max Salary", "format": "number" },
+					"salaryCurrency": { "label": "Currency", "format": "text" },
+					"languageMutation": { "label": "Lang", "format": "text" },
+					"sourceTemplate": { "label": "Template", "format": "text" },
+					"publishedAt": { "label": "Published", "format": "date" },
+					"url": { "label": "URL", "format": "link" }
+				}
+			}
+		}
+	}
+}
