@@ -70,11 +70,17 @@ export function createSolid2Table<TFeatures extends TableFeatures, TData extends
 	getState: () => Partial<TableState<TFeatures>>,
 	options: Omit<TableOptions<TFeatures, TData>, 'data' | 'state'>,
 ): Table<TFeatures, TData> {
+	let prevData: readonly TData[] = [];
+	let prevState: Partial<TableState<TFeatures>> = {};
+
 	const table = untrack(() => {
+		prevData = getData();
+		prevState = getState();
 		const initialOptions = {
 			...options,
-			data: [...getData()],
-			initialState: getState(),
+			data: [...prevData],
+			initialState: prevState,
+			state: prevState,
 		} as unknown as TableOptions<TFeatures, TData>;
 		const instance = constructTable<TFeatures, TData>(initialOptions);
 		const reactivity = options.features?.coreReactivityFeature as unknown as
@@ -88,25 +94,37 @@ export function createSolid2Table<TFeatures extends TableFeatures, TData extends
 		() => ({ data: getData(), state: getState() }),
 		({ data, state }) => {
 			untrack(() => {
+				const dataChanged = data !== prevData;
+				const changedStateEntries = Object.entries(state).filter(
+					([key, value]) => !Object.is(prevState[key as keyof TableState<TFeatures>], value),
+				);
+				if (!dataChanged && changedStateEntries.length === 0) return;
+
+				prevData = data;
+				prevState = state;
+
 				table.setOptions(
 					(prev) =>
 						({
 							...prev,
-							data: [...data],
+							...(dataChanged ? { data: [...data] } : {}),
 							state: {
 								...prev.state,
 								...state,
 							},
 						}) as unknown as TableOptions<TFeatures, TData>,
 				);
-				const baseAtoms = (
-					table as unknown as {
-						baseAtoms?: Record<string, { set?: (value: unknown) => void }>;
-					}
-				).baseAtoms;
-				if (baseAtoms) {
-					for (const [key, value] of Object.entries(state)) {
-						baseAtoms[key]?.set?.(value);
+
+				if (changedStateEntries.length > 0) {
+					const baseAtoms = (
+						table as unknown as {
+							baseAtoms?: Record<string, { set?: (value: unknown) => void }>;
+						}
+					).baseAtoms;
+					if (baseAtoms) {
+						for (const [key, value] of changedStateEntries) {
+							baseAtoms[key]?.set?.(value);
+						}
 					}
 				}
 			});

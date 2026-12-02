@@ -85,58 +85,59 @@ export function TopBar(props: TopBarProps) {
 			</nav>
 
 			<div class="flex items-center gap-3 shrink-0">
-				<div aria-live="polite" class="hidden sm:flex items-center">
+				<div class="hidden sm:flex items-center">
 					<Switch>
-						<Match when={props.execution.status === 'running'}>
-							<span
-								class="inline-flex items-center gap-2 px-2.5 py-1 text-[12px] font-mono border whitespace-nowrap"
-								style={{
-									'background-color': 'var(--wb-accent-soft)',
-									'border-color': 'var(--wb-accent)',
-									color: 'var(--wb-accent)',
-									'border-radius': 'var(--wb-radius)',
-								}}
-								data-test="scrape-status-running"
-							>
+						<Match when={props.execution.status === 'running' ? props.execution : null}>
+							{(running) => (
 								<span
-									class="w-2 h-2 rounded-full animate-pulse shrink-0"
-									style={{ 'background-color': 'var(--wb-accent)' }}
-									aria-hidden="true"
-								/>
-								<span>
-									{props.execution.status === 'running'
-										? `Scraping · ${props.execution.jobsExtracted} jobs (${props.elapsedSeconds}s)`
-										: 'Scraping...'}
+									class="inline-flex items-center gap-2 px-2.5 py-1 text-[12px] font-mono border whitespace-nowrap"
+									style={{
+										'background-color': 'var(--wb-accent-soft)',
+										'border-color': 'var(--wb-accent)',
+										color: 'var(--wb-accent)',
+										'border-radius': 'var(--wb-radius)',
+									}}
+									data-test="scrape-status-running"
+								>
+									<span
+										class="w-2 h-2 rounded-full animate-pulse shrink-0"
+										style={{ 'background-color': 'var(--wb-accent)' }}
+										aria-hidden="true"
+									/>
+									<span>
+										Scraping · {running().jobsExtracted} jobs ({props.elapsedSeconds}s)
+									</span>
 								</span>
-							</span>
+							)}
 						</Match>
-						<Match when={props.execution.status === 'succeeded'}>
-							<button
-								type="button"
-								onClick={() => props.onNavigate('dataset')}
-								class="inline-flex items-center gap-2 px-2.5 py-1 text-[12px] font-mono border whitespace-nowrap cursor-pointer"
-								style={{
-									'background-color': 'var(--wb-surface-subtle)',
-									'border-color': 'var(--wb-border)',
-									color: 'var(--wb-success)',
-									'border-radius': 'var(--wb-radius)',
-								}}
-								data-test="scrape-status-done"
-								title="Open extracted dataset"
-							>
-								<span
-									class="w-2 h-2 rounded-full shrink-0"
-									style={{ 'background-color': 'var(--wb-success)' }}
-									aria-hidden="true"
-								/>
-								<span>
-									Done scraping ·{' '}
-									{props.execution.status === 'succeeded' ? props.execution.records.length : 0} jobs
-								</span>
-							</button>
+						<Match when={props.execution.status === 'succeeded' ? props.execution : null}>
+							{(succeeded) => (
+								<button
+									type="button"
+									onClick={() => props.onNavigate('dataset')}
+									aria-live="polite"
+									class="inline-flex items-center gap-2 px-2.5 py-1 text-[12px] font-mono border whitespace-nowrap cursor-pointer"
+									style={{
+										'background-color': 'var(--wb-surface-subtle)',
+										'border-color': 'var(--wb-border)',
+										color: 'var(--wb-success)',
+										'border-radius': 'var(--wb-radius)',
+									}}
+									data-test="scrape-status-done"
+									title="Open extracted dataset"
+								>
+									<span
+										class="w-2 h-2 rounded-full shrink-0"
+										style={{ 'background-color': 'var(--wb-success)' }}
+										aria-hidden="true"
+									/>
+									<span>Done scraping · {succeeded().records.length} jobs</span>
+								</button>
+							)}
 						</Match>
 						<Match when={props.execution.status === 'failed'}>
 							<span
+								aria-live="polite"
 								class="inline-flex items-center gap-2 px-2.5 py-1 text-[12px] font-mono border whitespace-nowrap"
 								style={{
 									'background-color': 'var(--wb-surface-subtle)',

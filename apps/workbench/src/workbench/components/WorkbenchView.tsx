@@ -1,4 +1,13 @@
-import { For, Match, Show, Switch, createEffect, createSignal, untrack } from 'solid-js';
+import {
+	For,
+	Match,
+	Show,
+	Switch,
+	createEffect,
+	createMemo,
+	createSignal,
+	untrack,
+} from 'solid-js';
 import type {
 	EducationLevel,
 	EmploymentType,
@@ -122,7 +131,7 @@ function CommaListInput(props: {
 				props.onChangeList(parseCommaList(raw));
 			}}
 			placeholder={props.placeholder}
-			class="w-full px-3 py-2 text-[13px] border focus:outline-none"
+			class="wb-input w-full px-3 py-2 text-[13px]"
 			style={INPUT_STYLE}
 		/>
 	);
@@ -352,7 +361,7 @@ function InputContractPanel(props: {
 							onInput={(e) => props.onUpdateRawJson(e.currentTarget.value)}
 							rows={20}
 							spellcheck={false}
-							class="w-full p-3 text-[12px] font-mono border leading-relaxed focus:outline-none"
+							class="wb-input w-full p-3 text-[12px] font-mono leading-relaxed"
 							style={INPUT_STYLE}
 							aria-label="Actor input JSON"
 						/>
@@ -853,9 +862,15 @@ function RunTelemetryPanel(props: {
 	readonly horizontal?: boolean;
 	readonly flat?: boolean;
 }) {
+	const metrics = createMemo(() => buildMetricsList(props.execution, props.elapsedSeconds));
+	const metricCount = createMemo(() => metrics().length);
+	const metricIndices = createMemo(() => Array.from({ length: metricCount() }, (_, idx) => idx));
+	const isActive = () =>
+		props.execution.status === 'running' || props.execution.status === 'succeeded';
+
 	return (
 		<section
-			class={props.flat ? 'p-4 space-y-4' : 'border p-5 space-y-4'}
+			class={props.flat ? 'p-4 space-y-3' : 'border p-5 space-y-3'}
 			style={{
 				'background-color': 'var(--wb-surface)',
 				'border-color': 'var(--wb-border)',
@@ -888,22 +903,21 @@ function RunTelemetryPanel(props: {
 				</Switch>
 			</div>
 
-			<Switch>
-				<Match when={props.execution.status === 'idle'}>
-					<Show
-						when={props.horizontal}
-						fallback={
-							<p class="text-[13px]" style={{ color: 'var(--wb-ink-muted)' }}>
-								Ready to run. Execute the deterministic fixture dataset or switch to Live Jobs.cz
-								HTTP to scrape current listings in the background while browsing the Workbench.
-							</p>
-						}
-					>
-						<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-							<For each={buildMetricsList(props.execution, props.elapsedSeconds)}>
-								{(metric) => (
+			<div
+				class={
+					props.horizontal
+						? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5'
+						: 'grid grid-cols-2 sm:grid-cols-3 gap-3'
+				}
+			>
+				<For each={metricIndices()}>
+					{(idx) => {
+						const metric = () => metrics()[idx];
+						return (
+							<Show when={metric()}>
+								{(m) => (
 									<div
-										class="p-2.5 border"
+										class={props.horizontal ? 'p-2.5 border' : 'p-3 border'}
 										style={{
 											'background-color': 'var(--wb-surface-subtle)',
 											'border-color': 'var(--wb-border)',
@@ -911,127 +925,67 @@ function RunTelemetryPanel(props: {
 										}}
 									>
 										<p class="text-[11px]" style={{ color: 'var(--wb-ink-muted)' }}>
-											{metric.label}
+											{m().label}
 										</p>
 										<p
-											class="text-[16px] font-semibold font-mono tabular-nums mt-0.5"
-											style={{ color: 'var(--wb-ink-muted)' }}
+											class={`${props.horizontal ? 'text-[16px]' : 'text-[18px]'} font-semibold font-mono tabular-nums mt-0.5`}
+											style={{ color: isActive() ? 'var(--wb-ink)' : 'var(--wb-ink-muted)' }}
 										>
-											{metric.value}
+											{m().value}
 										</p>
 									</div>
 								)}
-							</For>
-						</div>
-					</Show>
-				</Match>
+							</Show>
+						);
+					}}
+				</For>
+			</div>
 
-				<Match when={props.execution.status === 'running'}>
-					<Show when={props.execution.status === 'running' ? props.execution : null}>
+			<div class="min-h-[20px] flex items-center">
+				<Switch>
+					<Match when={props.execution.status === 'idle'}>
+						<p class="text-[12px]" style={{ color: 'var(--wb-ink-muted)' }}>
+							Ready to run — execute the fixture dataset or switch to Live Jobs.cz HTTP in the
+							background.
+						</p>
+					</Match>
+
+					<Match when={props.execution.status === 'running' ? props.execution : null}>
 						{(running) => (
-							<div class="space-y-3">
-								<p class="text-[13px] font-mono" style={{ color: 'var(--wb-accent)' }}>
-									{running().phase} — running in background, you can freely switch tabs or inspect
-									records as they arrive.
-								</p>
-								<div
-									class={
-										props.horizontal
-											? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5'
-											: 'grid grid-cols-2 sm:grid-cols-3 gap-3'
-									}
-								>
-									<For each={buildMetricsList(running(), props.elapsedSeconds)}>
-										{(metric) => (
-											<div
-												class="p-3 border"
-												style={{
-													'background-color': 'var(--wb-surface-subtle)',
-													'border-color': 'var(--wb-border)',
-													'border-radius': 'var(--wb-radius)',
-												}}
-											>
-												<p class="text-[11px]" style={{ color: 'var(--wb-ink-muted)' }}>
-													{metric.label}
-												</p>
-												<p
-													class="text-[18px] font-semibold font-mono tabular-nums mt-0.5"
-													style={{ color: 'var(--wb-ink)' }}
-												>
-													{metric.value}
-												</p>
-											</div>
-										)}
-									</For>
-								</div>
-							</div>
+							<p class="text-[12px] font-mono truncate" style={{ color: 'var(--wb-accent)' }}>
+								{running().phase} — running in background, you can freely switch tabs or inspect
+								records as they arrive.
+							</p>
 						)}
-					</Show>
-				</Match>
+					</Match>
 
-				<Match when={props.execution.status === 'failed'}>
-					<p class="text-[13px] font-medium" style={{ color: 'var(--wb-danger)' }}>
-						{props.execution.status === 'failed' ? props.execution.message : ''}
-					</p>
-				</Match>
+					<Match when={props.execution.status === 'failed' ? props.execution : null}>
+						{(failed) => (
+							<p class="text-[12px] font-medium" style={{ color: 'var(--wb-danger)' }}>
+								{failed().message}
+							</p>
+						)}
+					</Match>
 
-				<Match when={props.execution.status === 'succeeded'}>
-					<Show when={props.execution.status === 'succeeded' ? props.execution : null}>
+					<Match when={props.execution.status === 'succeeded' ? props.execution : null}>
 						{(succeeded) => (
-							<div class="space-y-3">
-								<div
-									class={
-										props.horizontal
-											? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5'
-											: 'grid grid-cols-2 sm:grid-cols-3 gap-3'
-									}
-								>
-									<For each={buildMetricsList(succeeded(), props.elapsedSeconds)}>
-										{(metric) => (
-											<div
-												class="p-3 border"
-												style={{
-													'background-color': 'var(--wb-surface-subtle)',
-													'border-color': 'var(--wb-border)',
-													'border-radius': 'var(--wb-radius)',
-												}}
-											>
-												<p class="text-[11px]" style={{ color: 'var(--wb-ink-muted)' }}>
-													{metric.label}
-												</p>
-												<p
-													class="text-[18px] font-semibold font-mono tabular-nums mt-0.5"
-													style={{ color: 'var(--wb-ink)' }}
-												>
-													{metric.value}
-												</p>
-											</div>
-										)}
-									</For>
-								</div>
-
-								<div
-									class="text-[12px] font-mono flex flex-wrap gap-x-4 gap-y-1 pt-1"
-									style={{ color: 'var(--wb-ink-muted)' }}
-								>
-									<span>JSON-LD: {succeeded().telemetry.templateBreakdown['json-ld']}</span>
-									<span>Standard: {succeeded().telemetry.templateBreakdown['jobs-standard']}</span>
-									<span>
-										Branded: {succeeded().telemetry.templateBreakdown['branded-microsite']}
-									</span>
-									<span>
-										External ATS: {succeeded().telemetry.templateBreakdown['external-ats']}
-									</span>
-									<span>
-										CS/EN: {succeeded().telemetry.languageBreakdown.cs}/
-										{succeeded().telemetry.languageBreakdown.en}
-									</span>
-								</div>
+							<div
+								class="text-[12px] font-mono flex flex-wrap gap-x-4 gap-y-1"
+								style={{ color: 'var(--wb-ink-muted)' }}
+							>
+								<span>JSON-LD: {succeeded().telemetry.templateBreakdown['json-ld']}</span>
+								<span>Standard: {succeeded().telemetry.templateBreakdown['jobs-standard']}</span>
+								<span>Branded: {succeeded().telemetry.templateBreakdown['branded-microsite']}</span>
+								<span>External ATS: {succeeded().telemetry.templateBreakdown['external-ats']}</span>
+								<span>
+									CS/EN: {succeeded().telemetry.languageBreakdown.cs}/
+									{succeeded().telemetry.languageBreakdown.en}
+								</span>
 							</div>
 						)}
-					</Show>
-				</Match>
-			</Switch>
+					</Match>
+				</Switch>
+			</div>
 		</section>
 	);
 }

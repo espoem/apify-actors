@@ -7,7 +7,7 @@ import {
 	sortFn_basic,
 	tableFeatures,
 } from '@tanstack/table-core';
-import { For, Show, createSignal } from 'solid-js';
+import { For, Show, createMemo } from 'solid-js';
 import type {
 	NormalizedJobRecord,
 	ResolvedLanguage,
@@ -16,7 +16,16 @@ import type {
 } from '@espoem/jobs-cz-actor/contracts';
 import { recordsToCsv } from '@espoem/jobs-cz-actor/security';
 import { createSolid2Reactivity, createSolid2Table } from '../solidTable.ts';
-import type { DatasetFilters, InspectorState } from '../state.ts';
+import {
+	type DatasetFilters,
+	type DatasetSortBy,
+	type InspectorState,
+	effectiveUpdatedAt,
+	formatSalaryPeriodSuffix,
+	normalizedMonthlySalary,
+	sortByToTableSorting,
+	tableSortingToSortBy,
+} from '../state.ts';
 import {
 	IconArrowUpDown,
 	IconDownload,
@@ -47,19 +56,11 @@ function formatNumber(n: number): string {
 function formatSalary(record: NormalizedJobRecord): string {
 	if (record.salaryMin === null && record.salaryMax === null) return 'Undisclosed';
 	const curr = record.salaryCurrency ?? 'CZK';
-	const suffix = record.salaryPeriod === 'hour' ? '/hr' : '/mo';
+	const suffix = formatSalaryPeriodSuffix(record.salaryPeriod);
 	if (record.salaryMin !== null && record.salaryMax !== null) {
 		return `${formatNumber(record.salaryMin)}–${formatNumber(record.salaryMax)} ${curr}${suffix}`;
 	}
 	return `${formatNumber(record.salaryMin ?? record.salaryMax ?? 0)} ${curr}${suffix}`;
-}
-
-function normalizedMonthlySalary(record: NormalizedJobRecord): number {
-	const base = record.salaryMax ?? record.salaryMin ?? -1;
-	if (base < 0) return -1;
-	const currencyMult = record.salaryCurrency === 'EUR' ? 25 : 1;
-	const periodMult = record.salaryPeriod === 'hour' ? 160 : 1;
-	return base * currencyMult * periodMult;
 }
 
 function triggerDownload(filename: string, content: string, mimeType: string): void {
@@ -116,15 +117,32 @@ const DATASET_COLUMNS = columnHelper.columns([
 		header: 'Contacts',
 		sortFn: 'basic',
 	}),
-	columnHelper.accessor((row) => Date.parse(row.publishedAt ?? '') || 0, {
-		id: 'publishedAt',
-		header: 'Published',
+	columnHelper.accessor((row) => Date.parse(effectiveUpdatedAt(row) ?? '') || 0, {
+		id: 'updatedAt',
+		header: 'Updated',
 		sortFn: 'basic',
 	}),
 ]);
 
+const DATASET_SORT_OPTIONS: readonly { readonly value: DatasetSortBy; readonly label: string }[] = [
+	{ value: 'salaryDesc', label: 'Sort: Salary (High)' },
+	{ value: 'salaryAsc', label: 'Sort: Salary (Low)' },
+	{ value: 'activityDesc', label: 'Sort: Updated (New)' },
+	{ value: 'activityAsc', label: 'Sort: Updated (Old)' },
+	{ value: 'publishedDesc', label: 'Sort: Published (New)' },
+	{ value: 'publishedAsc', label: 'Sort: Published (Old)' },
+	{ value: 'titleAsc', label: 'Sort: Title (A–Z)' },
+	{ value: 'titleDesc', label: 'Sort: Title (Z–A)' },
+	{ value: 'locationAsc', label: 'Sort: Location (A–Z)' },
+	{ value: 'locationDesc', label: 'Sort: Location (Z–A)' },
+	{ value: 'languageAsc', label: 'Sort: Lang (CS–EN)' },
+	{ value: 'languageDesc', label: 'Sort: Lang (EN–CS)' },
+	{ value: 'contactsDesc', label: 'Sort: Contacts (Most)' },
+	{ value: 'contactsAsc', label: 'Sort: Contacts (Least)' },
+];
+
 export function DatasetView(props: DatasetViewProps) {
-	const [sorting, setSorting] = createSignal<SortingState>([{ id: 'salary', desc: true }]);
+	const sorting = createMemo<SortingState>(() => sortByToTableSorting(props.filters.sortBy));
 	const features = createDatasetFeatures();
 
 	const table = createSolid2Table<DatasetTableFeatures, NormalizedJobRecord>(
@@ -133,10 +151,19 @@ export function DatasetView(props: DatasetViewProps) {
 		{
 			features,
 			columns: DATASET_COLUMNS,
+			manualSorting: true,
+			enableSortingRemoval: false,
+			getRowId: (row) => row.jobId,
 			onSortingChange: (updater) => {
-				setSorting((prev) => (typeof updater === 'function' ? updater(prev) : updater));
+				const next = typeof updater === 'function' ? updater(sorting()) : updater;
+				props.onPatchFilters({ sortBy: tableSortingToSortBy(next) });
 			},
 		},
+	);
+
+	const rowIds = createMemo(() => table.getRowModel().rows.map((r) => r.original.jobId));
+	const recordById = createMemo(
+		() => new Map(table.getRowModel().rows.map((r) => [r.original.jobId, r.original])),
 	);
 
 	const cellPadding = 'py-2.5 px-3.5';
@@ -164,13 +191,17 @@ export function DatasetView(props: DatasetViewProps) {
 	};
 
 	const handleToggleSort = (columnId: string) => {
-		setSorting((prev) => {
-			const current = prev[0];
-			if (current && current.id === columnId) {
-				return [{ id: columnId, desc: !current.desc }];
-			}
-			return [{ id: columnId, desc: columnId === 'salary' || columnId === 'publishedAt' }];
-		});
+		const current = sorting()[0];
+		const next: SortingState =
+			current && current.id === columnId
+				? [{ id: columnId, desc: !current.desc }]
+				: [
+						{
+							id: columnId,
+							desc: columnId === 'salary' || columnId === 'updatedAt' || columnId === 'contacts',
+						},
+					];
+		props.onPatchFilters({ sortBy: tableSortingToSortBy(next) });
 	};
 
 	const sortIndicator = (columnId: string): string => {
@@ -246,7 +277,7 @@ export function DatasetView(props: DatasetViewProps) {
 			</div>
 
 			<section
-				class="p-4 border grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-3"
+				class="p-4 border grid grid-cols-1 md:grid-cols-2 lg:grid-cols-7 gap-3"
 				style={{
 					'background-color': 'var(--wb-surface)',
 					'border-color': 'var(--wb-border)',
@@ -265,7 +296,7 @@ export function DatasetView(props: DatasetViewProps) {
 						value={props.filters.search}
 						onInput={(e) => props.onPatchFilters({ search: e.currentTarget.value })}
 						placeholder="Filter title, company, city, benefit..."
-						class="w-full pl-9 pr-3 py-1.5 text-[13px] border focus:outline-none"
+						class="wb-input w-full pl-9 pr-3 py-1.5 text-[13px]"
 						style={inputStyle}
 						aria-label="Search dataset"
 					/>
@@ -314,6 +345,18 @@ export function DatasetView(props: DatasetViewProps) {
 					<option value="jobs-standard">Jobs.cz Standard</option>
 					<option value="branded-microsite">Branded Microsite</option>
 					<option value="external-ats">External ATS</option>
+				</select>
+
+				<select
+					value={props.filters.sortBy}
+					onChange={(e) => props.onPatchFilters({ sortBy: e.currentTarget.value as DatasetSortBy })}
+					class="px-2.5 py-1.5 text-[13px] border"
+					style={inputStyle}
+					aria-label="Sort dataset"
+				>
+					<For each={DATASET_SORT_OPTIONS}>
+						{(opt) => <option value={opt.value}>{opt.label}</option>}
+					</For>
 				</select>
 
 				<label
@@ -407,74 +450,123 @@ export function DatasetView(props: DatasetViewProps) {
 							</tr>
 						</thead>
 						<tbody class="divide-y" style={{ 'border-color': 'var(--wb-border)' }}>
-							<For each={table.getRowModel().rows}>
-								{(row) => {
-									const record = row.original;
+							<For each={rowIds()}>
+								{(jobId) => {
+									const record = () => recordById().get(jobId);
 									const selected = () =>
-										props.inspector.status === 'open' && props.inspector.jobId === record.jobId;
+										props.inspector.status === 'open' && props.inspector.jobId === jobId;
 									return (
-										<tr
-											onClick={() => props.onOpenInspector(record.jobId)}
-											class="cursor-pointer transition-colors"
-											style={{
-												'background-color': selected() ? 'var(--wb-accent-soft)' : 'transparent',
-												'border-color': 'var(--wb-border)',
-											}}
-										>
-											<td class={`${cellPadding} max-w-[320px]`}>
-												<p
-													class="text-[12px] font-mono font-semibold truncate"
-													style={{ color: 'var(--wb-ink)' }}
+										<Show when={record()}>
+											{(rec) => (
+												<tr
+													tabindex={0}
+													onClick={() => props.onOpenInspector(jobId)}
+													onKeyDown={(e) => {
+														if (e.key === 'Enter' || e.key === ' ') {
+															e.preventDefault();
+															props.onOpenInspector(jobId);
+														}
+													}}
+													class="cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:-outline-offset-2"
+													style={{
+														'background-color': selected()
+															? 'var(--wb-accent-soft)'
+															: 'transparent',
+														'border-color': 'var(--wb-border)',
+													}}
 												>
-													{record.title}
-												</p>
-												<p class="text-[12px] truncate" style={{ color: 'var(--wb-ink-muted)' }}>
-													{record.company} · <span class="font-mono">#{record.jobId}</span>
-												</p>
-											</td>
-											<td class={`${cellPadding} text-[13px]`} style={{ color: 'var(--wb-ink)' }}>
-												<div>{record.location}</div>
-												<div
-													class="text-[11px] uppercase font-mono"
-													style={{ color: 'var(--wb-ink-muted)' }}
-												>
-													{record.workMode}
-													{record.employmentTypes.length > 0
-														? ` · ${record.employmentTypes.join(', ')}`
-														: ''}
-												</div>
-											</td>
-											<td
-												class={`${cellPadding} text-[13px] font-mono tabular-nums whitespace-nowrap`}
-												style={{ color: 'var(--wb-ink)' }}
-											>
-												{formatSalary(record)}
-											</td>
-											<td class={`${cellPadding} text-[12px] font-mono`}>
-												<div style={{ color: 'var(--wb-ink)' }}>
-													{record.languageMutation.toUpperCase()}
-													{record.isExternalAts ? ' · ATS' : ''}
-												</div>
-												<div style={{ color: 'var(--wb-ink-muted)' }}>{record.sourceTemplate}</div>
-											</td>
-											<td class={`${cellPadding} text-[12px] font-mono tabular-nums`}>
-												<Show
-													when={record.contactEmails.length > 0 || record.contactPhones.length > 0}
-													fallback={<span style={{ color: 'var(--wb-ink-muted)' }}>—</span>}
-												>
-													<span style={{ color: 'var(--wb-success)' }}>
-														{record.contactEmails.length} email · {record.contactPhones.length}{' '}
-														phone
-													</span>
-												</Show>
-											</td>
-											<td
-												class={`${cellPadding} text-[12px] font-mono tabular-nums whitespace-nowrap`}
-												style={{ color: 'var(--wb-ink-muted)' }}
-											>
-												{record.publishedAt ? record.publishedAt.slice(0, 10) : '—'}
-											</td>
-										</tr>
+													<td class={`${cellPadding} max-w-[320px]`}>
+														<p
+															class="text-[12px] font-mono font-semibold truncate"
+															style={{ color: 'var(--wb-ink)' }}
+														>
+															{rec().title}
+														</p>
+														<p
+															class="text-[12px] truncate"
+															style={{ color: 'var(--wb-ink-muted)' }}
+														>
+															{rec().company} · <span class="font-mono">#{rec().jobId}</span>
+														</p>
+													</td>
+													<td
+														class={`${cellPadding} text-[13px]`}
+														style={{ color: 'var(--wb-ink)' }}
+													>
+														<div>{rec().location}</div>
+														<div
+															class="text-[11px] uppercase font-mono"
+															style={{ color: 'var(--wb-ink-muted)' }}
+														>
+															{rec().workMode}
+															{rec().employmentTypes.length > 0
+																? ` · ${rec().employmentTypes.join(', ')}`
+																: ''}
+														</div>
+													</td>
+													<td
+														class={`${cellPadding} text-[13px] font-mono tabular-nums whitespace-nowrap`}
+														style={{ color: 'var(--wb-ink)' }}
+													>
+														{formatSalary(rec())}
+													</td>
+													<td class={`${cellPadding} text-[12px] font-mono`}>
+														<div style={{ color: 'var(--wb-ink)' }}>
+															{rec().languageMutation.toUpperCase()}
+															{rec().isExternalAts ? ' · ATS' : ''}
+														</div>
+														<div style={{ color: 'var(--wb-ink-muted)' }}>
+															{rec().sourceTemplate}
+														</div>
+													</td>
+													<td class={`${cellPadding} text-[12px] font-mono tabular-nums`}>
+														<Show
+															when={
+																rec().contactEmails.length > 0 || rec().contactPhones.length > 0
+															}
+															fallback={<span style={{ color: 'var(--wb-ink-muted)' }}>—</span>}
+														>
+															<span style={{ color: 'var(--wb-success)' }}>
+																{rec().contactEmails.length} email · {rec().contactPhones.length}{' '}
+																phone
+															</span>
+														</Show>
+													</td>
+													<td
+														class={`${cellPadding} text-[12px] font-mono tabular-nums whitespace-nowrap`}
+														style={{ color: 'var(--wb-ink-muted)' }}
+													>
+														<div
+															style={{
+																color: rec().updatedAt ? 'var(--wb-ink)' : 'var(--wb-ink-muted)',
+															}}
+														>
+															{effectiveUpdatedAt(rec())?.slice(0, 10) ?? '—'}
+														</div>
+														<Show
+															when={
+																rec().updatedAt &&
+																rec().publishedAt &&
+																rec().updatedAt?.slice(0, 10) !== rec().publishedAt?.slice(0, 10)
+																	? rec().publishedAt
+																	: null
+															}
+														>
+															{(pub) => (
+																<div class="text-[11px]" style={{ color: 'var(--wb-ink-muted)' }}>
+																	Published {pub().slice(0, 10)}
+																</div>
+															)}
+														</Show>
+														<Show when={!rec().updatedAt && !rec().publishedAt && rec().scrapedAt}>
+															<div class="text-[11px]" style={{ color: 'var(--wb-ink-muted)' }}>
+																Scraped
+															</div>
+														</Show>
+													</td>
+												</tr>
+											)}
+										</Show>
 									);
 								}}
 							</For>
@@ -502,6 +594,7 @@ export function DatasetView(props: DatasetViewProps) {
 								'border-color': 'var(--wb-border)',
 							}}
 							role="dialog"
+							aria-modal="true"
 							aria-label="Job record inspector"
 						>
 							<div
@@ -609,6 +702,38 @@ export function DatasetView(props: DatasetViewProps) {
 													: ''}
 											</p>
 										</div>
+										<div
+											class="p-3 border"
+											style={{
+												'border-color': 'var(--wb-border)',
+												'border-radius': 'var(--wb-radius)',
+											}}
+										>
+											<p style={{ color: 'var(--wb-ink-muted)' }}>Published</p>
+											<p
+												class="font-mono font-semibold tabular-nums mt-0.5"
+												style={{ color: 'var(--wb-ink)' }}
+											>
+												{rec().publishedAt?.slice(0, 10) ?? '—'}
+											</p>
+										</div>
+										<div
+											class="p-3 border"
+											style={{
+												'border-color': 'var(--wb-border)',
+												'border-radius': 'var(--wb-radius)',
+											}}
+										>
+											<p style={{ color: 'var(--wb-ink-muted)' }}>Last Updated</p>
+											<p
+												class="font-mono font-semibold tabular-nums mt-0.5"
+												style={{
+													color: rec().updatedAt ? 'var(--wb-accent)' : 'var(--wb-ink-muted)',
+												}}
+											>
+												{rec().updatedAt?.slice(0, 10) ?? '—'}
+											</p>
+										</div>
 									</div>
 
 									<div class="space-y-1.5">
@@ -618,7 +743,10 @@ export function DatasetView(props: DatasetViewProps) {
 										>
 											Description
 										</h3>
-										<p class="text-[13px] leading-relaxed" style={{ color: 'var(--wb-ink)' }}>
+										<p
+											class="text-[13px] leading-[1.65] whitespace-pre-line break-words"
+											style={{ color: 'var(--wb-ink)' }}
+										>
 											{rec().descriptionText}
 										</p>
 									</div>

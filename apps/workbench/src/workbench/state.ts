@@ -51,13 +51,29 @@ export type DocLoadState =
 	  }
 	| { readonly status: 'error'; readonly slug: string; readonly message: string };
 
+export type DatasetSortBy =
+	| 'salaryDesc'
+	| 'salaryAsc'
+	| 'activityDesc'
+	| 'activityAsc'
+	| 'publishedDesc'
+	| 'publishedAsc'
+	| 'titleAsc'
+	| 'titleDesc'
+	| 'locationAsc'
+	| 'locationDesc'
+	| 'languageAsc'
+	| 'languageDesc'
+	| 'contactsDesc'
+	| 'contactsAsc';
+
 export interface DatasetFilters {
 	readonly search: string;
 	readonly workMode: 'all' | WorkMode;
 	readonly language: 'all' | ResolvedLanguage;
 	readonly template: 'all' | SourceTemplate;
 	readonly contactsOnly: boolean;
-	readonly sortBy: 'salaryDesc' | 'publishedDesc' | 'titleAsc';
+	readonly sortBy: DatasetSortBy;
 }
 
 export interface WorkbenchState {
@@ -378,9 +394,78 @@ export function selectAllRecords(state: WorkbenchState): readonly NormalizedJobR
 		: [];
 }
 
-export function selectFilteredRecords(state: WorkbenchState): readonly NormalizedJobRecord[] {
-	const records = selectAllRecords(state);
-	const { search, workMode, language, template, contactsOnly, sortBy } = state.datasetFilters;
+const SALARY_PERIOD_SUFFIX: Record<NonNullable<NormalizedJobRecord['salaryPeriod']>, string> = {
+	hour: '/hr',
+	day: '/day',
+	month: '/mo',
+	year: '/yr',
+};
+
+export function formatSalaryPeriodSuffix(period: NormalizedJobRecord['salaryPeriod']): string {
+	return period ? SALARY_PERIOD_SUFFIX[period] : '/mo';
+}
+
+export function normalizedMonthlySalary(record: NormalizedJobRecord): number {
+	const base = record.salaryMax ?? record.salaryMin;
+	if (base === null) return -1;
+	const currencyMult =
+		record.salaryCurrency === 'EUR' ? 25 : record.salaryCurrency === 'USD' ? 23 : 1;
+	const periodMult =
+		record.salaryPeriod === 'hour'
+			? 168
+			: record.salaryPeriod === 'day'
+				? 21
+				: record.salaryPeriod === 'year'
+					? 1 / 12
+					: 1;
+	return Math.round(base * currencyMult * periodMult);
+}
+
+export function effectiveUpdatedAt(record: NormalizedJobRecord): string | null {
+	return record.updatedAt ?? record.publishedAt ?? record.scrapedAt ?? null;
+}
+
+const SORT_BY_TO_TABLE: Record<DatasetSortBy, { readonly id: string; readonly desc: boolean }> = {
+	salaryDesc: { id: 'salary', desc: true },
+	salaryAsc: { id: 'salary', desc: false },
+	activityDesc: { id: 'updatedAt', desc: true },
+	activityAsc: { id: 'updatedAt', desc: false },
+	publishedDesc: { id: 'publishedAt', desc: true },
+	publishedAsc: { id: 'publishedAt', desc: false },
+	titleAsc: { id: 'title', desc: false },
+	titleDesc: { id: 'title', desc: true },
+	locationAsc: { id: 'location', desc: false },
+	locationDesc: { id: 'location', desc: true },
+	languageAsc: { id: 'language', desc: false },
+	languageDesc: { id: 'language', desc: true },
+	contactsDesc: { id: 'contacts', desc: true },
+	contactsAsc: { id: 'contacts', desc: false },
+};
+
+export function sortByToTableSorting(
+	sortBy: DatasetSortBy,
+): [{ readonly id: string; readonly desc: boolean }] {
+	return [SORT_BY_TO_TABLE[sortBy]];
+}
+
+export function tableSortingToSortBy(
+	sorting: readonly { readonly id: string; readonly desc: boolean }[],
+): DatasetSortBy {
+	const first = sorting[0];
+	if (!first) return 'salaryDesc';
+	for (const [key, value] of Object.entries(SORT_BY_TO_TABLE)) {
+		if (value.id === first.id && value.desc === first.desc) {
+			return key as DatasetSortBy;
+		}
+	}
+	return 'salaryDesc';
+}
+
+export function filterAndSortRecords(
+	records: readonly NormalizedJobRecord[],
+	filters: DatasetFilters,
+): readonly NormalizedJobRecord[] {
+	const { search, workMode, language, template, contactsOnly, sortBy } = filters;
 	const needle = search.trim().toLowerCase();
 
 	const filtered = records.filter((record) => {
@@ -398,17 +483,43 @@ export function selectFilteredRecords(state: WorkbenchState): readonly Normalize
 		return true;
 	});
 
+	const { id, desc } = SORT_BY_TO_TABLE[sortBy];
+	const dir = desc ? -1 : 1;
+
 	return filtered.toSorted((a, b) => {
-		if (sortBy === 'salaryDesc') {
-			const salA = (a.salaryMax ?? a.salaryMin ?? -1) * (a.salaryCurrency === 'EUR' ? 25 : 1);
-			const salB = (b.salaryMax ?? b.salaryMin ?? -1) * (b.salaryCurrency === 'EUR' ? 25 : 1);
-			return salB - salA;
+		switch (id) {
+			case 'salary':
+				return (normalizedMonthlySalary(a) - normalizedMonthlySalary(b)) * dir;
+			case 'updatedAt':
+				return (
+					((Date.parse(effectiveUpdatedAt(a) ?? '') || 0) -
+						(Date.parse(effectiveUpdatedAt(b) ?? '') || 0)) *
+					dir
+				);
+			case 'publishedAt':
+				return (
+					((Date.parse(a.publishedAt ?? '') || 0) - (Date.parse(b.publishedAt ?? '') || 0)) * dir
+				);
+			case 'location':
+				return a.location.localeCompare(b.location) * dir;
+			case 'language':
+				return a.languageMutation.localeCompare(b.languageMutation) * dir;
+			case 'contacts':
+				return (
+					(a.contactEmails.length +
+						a.contactPhones.length -
+						(b.contactEmails.length + b.contactPhones.length)) *
+					dir
+				);
+			case 'title':
+			default:
+				return a.title.localeCompare(b.title) * dir;
 		}
-		if (sortBy === 'publishedDesc') {
-			return (Date.parse(b.publishedAt ?? '') || 0) - (Date.parse(a.publishedAt ?? '') || 0);
-		}
-		return a.title.localeCompare(b.title);
 	});
+}
+
+export function selectFilteredRecords(state: WorkbenchState): readonly NormalizedJobRecord[] {
+	return filterAndSortRecords(selectAllRecords(state), state.datasetFilters);
 }
 
 export function selectInspectedRecord(state: WorkbenchState): NormalizedJobRecord | null {

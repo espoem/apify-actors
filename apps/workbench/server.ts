@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import middie from '@fastify/middie';
@@ -12,7 +13,9 @@ import {
 	runJobsCzScrape,
 } from '@espoem/jobs-cz-actor';
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST?.trim() || '127.0.0.1';
+const MAX_CONCURRENT_LIVE_SCRAPES = 2;
 const APP_ROOT = import.meta.dirname;
 const WORKSPACE_ROOT = path.resolve(APP_ROOT, '../..');
 
@@ -235,12 +238,26 @@ async function createApp() {
 				return reply.code(400).send({ error: message });
 			}
 
+			if (mode === 'live') {
+				let runningLive = 0;
+				for (const existing of backgroundJobs.values()) {
+					if (existing.status === 'running' && existing.mode === 'live') {
+						runningLive += 1;
+					}
+				}
+				if (runningLive >= MAX_CONCURRENT_LIVE_SCRAPES) {
+					return reply.code(429).send({
+						error: `Maximum ${MAX_CONCURRENT_LIVE_SCRAPES} concurrent live scrapes already running. Please wait for an active run to finish.`,
+					});
+				}
+			}
+
 			if (backgroundJobs.size >= MAX_BACKGROUND_JOBS) {
 				const oldestKey = backgroundJobs.keys().next().value;
 				if (oldestKey) backgroundJobs.delete(oldestKey);
 			}
 
-			const jobId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+			const jobId = crypto.randomUUID();
 			const job: BackgroundScrapeJob = {
 				status: 'running',
 				mode,
@@ -407,8 +424,8 @@ async function createApp() {
 		});
 	}
 
-	await app.listen({ port: PORT, host: '0.0.0.0' });
-	console.log(`Jobs.cz Actor Workbench (Fastify v5 + Vite+) running at http://localhost:${PORT}`);
+	await app.listen({ port: PORT, host: HOST });
+	console.log(`Jobs.cz Actor Workbench (Fastify v5 + Vite+) running at http://${HOST}:${PORT}`);
 }
 
 void createApp();

@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/solid-query';
 import { Errored, For, Loading, Show, createSignal } from 'solid-js';
+import { readJsonResponse } from '../http.ts';
 
 interface ModuleDoc {
 	readonly name: string;
@@ -73,10 +74,7 @@ const DEEP_MODULES: readonly ModuleDoc[] = [
 
 async function fetchSchemas(): Promise<SchemasPayload> {
 	const res = await fetch('/api/schemas');
-	if (!res.ok) {
-		throw new Error(`Failed to load Apify schemas (${res.status})`);
-	}
-	return (await res.json()) as SchemasPayload;
+	return readJsonResponse<SchemasPayload>(res);
 }
 
 function SchemasInspector() {

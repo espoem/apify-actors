@@ -12,11 +12,12 @@ import { DatasetView } from './workbench/components/DatasetView.tsx';
 import { DocsView } from './workbench/components/DocsView.tsx';
 import { TopBar } from './workbench/components/TopBar.tsx';
 import { WorkbenchView } from './workbench/components/WorkbenchView.tsx';
+import { readJsonResponse } from './workbench/http.ts';
 import {
 	type WorkbenchAction,
 	createInitialWorkbenchState,
+	filterAndSortRecords,
 	selectAllRecords,
-	selectFilteredRecords,
 	selectInspectedRecord,
 	workbenchReducer,
 } from './workbench/state.ts';
@@ -61,11 +62,7 @@ async function startBackgroundScrape(variables: {
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify(variables),
 	});
-	const data = (await res.json()) as StartScrapeResponse;
-	if (!res.ok) {
-		throw new Error(data.error ?? `Scraper start failed (${res.status})`);
-	}
-	return data;
+	return readJsonResponse<StartScrapeResponse>(res);
 }
 
 function WorkbenchShell() {
@@ -78,7 +75,8 @@ function WorkbenchShell() {
 
 	const activeView = createMemo(() => state().activeView);
 	const allRecords = createMemo(() => selectAllRecords(state()));
-	const filteredRecords = createMemo(() => selectFilteredRecords(state()));
+	const datasetFilters = createMemo(() => state().datasetFilters);
+	const filteredRecords = createMemo(() => filterAndSortRecords(allRecords(), datasetFilters()));
 	const inspectedRecord = createMemo(() => selectInspectedRecord(state()));
 
 	let mainEl: HTMLElement | undefined;
@@ -115,21 +113,11 @@ function WorkbenchShell() {
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify(input),
 			});
-			const data = (await res.json()) as {
+			const data = await readJsonResponse<{
 				targets?: readonly { readonly url: string; readonly safe?: boolean }[];
 				languagePlan?: { readonly primary: 'cs' | 'en'; readonly alternate: 'cs' | 'en' };
 				error?: string;
-			};
-			if (!res.ok) {
-				dispatch({
-					type: 'SET_COMPILED_PREVIEW',
-					urls: [],
-					primaryLanguage: 'cs',
-					alternateLanguage: 'en',
-					error: data.error ?? 'Unable to compile search URLs.',
-				});
-				return;
-			}
+			}>(res);
 			dispatch({
 				type: 'SET_COMPILED_PREVIEW',
 				urls: (data.targets ?? []).map((t) => t.url),
@@ -147,6 +135,8 @@ function WorkbenchShell() {
 			});
 		}
 	}, 150);
+
+	onCleanup(() => triggerUrlCompile.clear());
 
 	const currentInput = createMemo(() => state().input);
 
@@ -167,12 +157,7 @@ function WorkbenchShell() {
 		const pollOnce = async () => {
 			try {
 				const res = await fetch(`/api/scrape/status/${encodeURIComponent(jobId)}`);
-				if (!res.ok) {
-					stopPolling();
-					dispatch({ type: 'RUN_FAILED', message: `Status check failed (${res.status}).` });
-					return;
-				}
-				const data = (await res.json()) as ScrapeStatusResponse;
+				const data = await readJsonResponse<ScrapeStatusResponse>(res);
 				if (data.status === 'running') {
 					dispatch({
 						type: 'RUN_PROGRESS',

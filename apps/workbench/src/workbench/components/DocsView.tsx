@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/solid-query';
 import mermaid from 'mermaid';
+import { readJsonResponse } from '../http.ts';
 import {
 	Errored,
 	For,
@@ -53,10 +54,7 @@ const DOC_TABS: readonly { readonly slug: DocSlug; readonly label: string }[] = 
 
 async function fetchDoc(slug: string): Promise<DocPayload> {
 	const res = await fetch(`/api/docs/${encodeURIComponent(slug)}`);
-	if (!res.ok) {
-		throw new Error(`Unable to load documentation (${res.status})`);
-	}
-	return (await res.json()) as DocPayload;
+	return readJsonResponse<DocPayload>(res);
 }
 
 function splitTableRow(line: string): string[] {
@@ -96,7 +94,7 @@ function tokenizeInline(text: string): readonly InlineToken[] {
 	return tokens;
 }
 
-function InlineText(props: { readonly text: string }) {
+function InlineText(props: { readonly text: string; readonly allowBold?: boolean }) {
 	const tokens = createMemo(() => tokenizeInline(props.text));
 	return (
 		<For each={tokens()}>
@@ -117,7 +115,11 @@ function InlineText(props: { readonly text: string }) {
 					</Match>
 					<Match when={token.kind === 'bold'}>
 						<strong class="font-semibold" style={{ color: 'var(--wb-ink)' }}>
-							{token.value}
+							{props.allowBold !== false ? (
+								<InlineText text={token.value} allowBold={false} />
+							) : (
+								token.value
+							)}
 						</strong>
 					</Match>
 					<Match when={token.kind === 'text'}>{token.value}</Match>
@@ -235,6 +237,7 @@ function MermaidDiagram(props: {
 				startOnLoad: false,
 				theme: posture === 'dark' ? 'dark' : 'neutral',
 				securityLevel: 'strict',
+				flowchart: { htmlLabels: false },
 			});
 
 			const diagramId = `mmd-${suffix}-${Math.random().toString(36).slice(2, 8)}`;
@@ -242,10 +245,20 @@ function MermaidDiagram(props: {
 				.render(diagramId, code)
 				.then(({ svg }) => {
 					if (cancelled || !hostRef) return;
-					const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml');
-					const svgNode = parsed.documentElement;
-					if (svgNode && svgNode.nodeName.toLowerCase() === 'svg') {
+					const domParser = new DOMParser();
+					const xmlDoc = domParser.parseFromString(svg, 'image/svg+xml');
+					const hasParserError = xmlDoc.querySelector('parsererror') !== null;
+					const xmlSvg =
+						!hasParserError && xmlDoc.documentElement?.nodeName.toLowerCase() === 'svg'
+							? xmlDoc.documentElement
+							: null;
+					const svgNode =
+						xmlSvg ?? domParser.parseFromString(svg, 'text/html').querySelector('svg');
+					if (svgNode) {
 						hostRef.replaceChildren(document.importNode(svgNode, true));
+					} else {
+						hostRef.replaceChildren();
+						setError('Diagram rendered an invalid or empty SVG.');
 					}
 				})
 				.catch((err: unknown) => {
@@ -324,17 +337,17 @@ function DocArticleContent(props: { readonly slug: string; readonly posture: 'li
 												color: 'var(--wb-ink)',
 											}}
 										>
-											{heading().text}
+											<InlineText text={heading().text} />
 										</h2>
 									</Match>
 									<Match when={heading().level === 2}>
 										<h3 class="text-[16px] font-semibold pt-2" style={{ color: 'var(--wb-ink)' }}>
-											{heading().text}
+											<InlineText text={heading().text} />
 										</h3>
 									</Match>
 									<Match when={heading().level >= 3}>
 										<h4 class="text-[14px] font-semibold pt-1" style={{ color: 'var(--wb-ink)' }}>
-											{heading().text}
+											<InlineText text={heading().text} />
 										</h4>
 									</Match>
 								</Switch>
@@ -397,7 +410,7 @@ function DocArticleContent(props: { readonly slug: string; readonly posture: 'li
 						<Match when={block.kind === 'code' ? block : null}>
 							{(code) => (
 								<pre
-									class="p-4 text-[12px] font-mono overflow-x-auto border leading-relaxed"
+									class="p-4 text-[12px] font-mono whitespace-pre overflow-x-auto border leading-relaxed"
 									style={{
 										'background-color': 'var(--wb-surface-subtle)',
 										'border-color': 'var(--wb-border)',
