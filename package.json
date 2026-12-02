@@ -23,7 +23,8 @@
     "fmt:check": "vp fmt --check",
     "test": "vp test run",
     "test:coverage": "vp test run --coverage",
-    "check": "vp check && vp test run"
+    "verify:tla": "bun --filter @espoem/jobs-cz-actor verify:tla",
+    "check": "vp check && vp test run && bun run verify:tla"
   },
   "devDependencies": {
     "@types/node": "^26.0.0",

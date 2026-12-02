@@ -1,4 +1,5 @@
 import { Context, Effect, Layer } from 'effect';
+import { nextBackoffDelay, reserveNextSlot } from './invariants.ts';
 
 export interface FriendlyRateLimiterConfig {
 	readonly minDelayMs: number;
@@ -64,14 +65,17 @@ export function computeBackoffMs(
 	if (headerDelay !== null && headerDelay > 0) {
 		return Math.min(headerDelay, maxBackoffMs);
 	}
-	const exponential = baseDelayMs * 2 ** Math.max(0, Math.min(attempt, 6));
+	const clampedAttempt = Math.max(0, Math.min(attempt, 6));
+	let exponential = baseDelayMs;
+	for (let i = 0; i < clampedAttempt; i += 1) {
+		exponential = nextBackoffDelay(exponential, maxBackoffMs);
+	}
 	const jittered = Math.round(exponential * (1 + Math.max(0, Math.min(jitterFactor, 0.5))));
 	return Math.min(jittered, maxBackoffMs);
 }
 
 export function makeFriendlyRateLimiter(config: FriendlyRateLimiterConfig): FriendlyRateLimiterApi {
-	const lastRequestByHost = new Map<string, number>();
-	const nextAllowedByHost = new Map<string, number>();
+	const nextAvailableByHost = new Map<string, number>();
 	let totalAcquisitions = 0;
 	let totalDelayMs = 0;
 	let rateLimitEvents = 0;
@@ -90,15 +94,16 @@ export function makeFriendlyRateLimiter(config: FriendlyRateLimiterConfig): Frie
 			Effect.promise(async () => {
 				const normalizedHost = host.toLowerCase();
 				const current = now();
-				const last = lastRequestByHost.get(normalizedHost) ?? 0;
-				const backoffUntil = nextAllowedByHost.get(normalizedHost) ?? 0;
+				const nextAvailable = nextAvailableByHost.get(normalizedHost) ?? 0;
 				const jitterMs = Math.round(config.minDelayMs * config.jitterRatio * random());
-				const minNext = last > 0 ? last + config.minDelayMs + jitterMs : current;
-				const targetTime = Math.max(minNext, backoffUntil);
+				const targetTime = nextAvailable > 0 ? Math.max(current, nextAvailable) : current;
 				const waitMs = Math.max(0, targetTime - current);
 
-				// Reserve slot synchronously before sleeping so concurrent callers honor spacing
-				lastRequestByHost.set(normalizedHost, targetTime);
+				// Reserve next monotonic watermark synchronously before sleeping
+				nextAvailableByHost.set(
+					normalizedHost,
+					reserveNextSlot(targetTime, current, config.minDelayMs + jitterMs),
+				);
 				totalAcquisitions += 1;
 				totalDelayMs += waitMs;
 
@@ -120,7 +125,8 @@ export function makeFriendlyRateLimiter(config: FriendlyRateLimiterConfig): Frie
 					config.maxBackoffMs,
 					config.jitterRatio * random(),
 				);
-				nextAllowedByHost.set(normalizedHost, now() + backoffMs);
+				const prev = nextAvailableByHost.get(normalizedHost) ?? 0;
+				nextAvailableByHost.set(normalizedHost, Math.max(prev, now() + backoffMs));
 				return backoffMs;
 			}),
 

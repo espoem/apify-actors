@@ -792,4 +792,26 @@ describe('Jobs.cz Deep-Module Scraper (Effect v4)', () => {
 			normalizeWorkMode('Nabízíme 100% remote spolupráci – možnost pracovat plně na dálku.'),
 		).toBe('remote');
 	});
+
+	it('enforces charge-before-push PPE invariant so onRecord never exceeds maxPpeEventsCap', async () => {
+		const pushedIds: string[] = [];
+		const res = await runJobsCzScrape(
+			{
+				searchQueries: ['TypeScript'],
+				locations: ['Praha'],
+				maxItems: 10,
+				enablePayPerEvent: true,
+			},
+			{
+				mode: 'fixture',
+				maxPpeEventsCap: 2,
+				onRecord: (rec) => {
+					pushedIds.push(rec.jobId);
+				},
+			},
+		);
+		expect(res.telemetry.ppeCharges.limitReached).toBe(true);
+		expect(pushedIds.length).toBeLessThanOrEqual(2);
+		expect(res.records.length).toBe(pushedIds.length);
+	});
 });

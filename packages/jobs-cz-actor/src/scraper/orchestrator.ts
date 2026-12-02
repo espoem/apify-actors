@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { CheerioCrawler, RequestQueue, type ProxyConfiguration } from 'crawlee';
 import { Effect, Layer } from 'effect';
-import { detectCapybaraMicrosite, fetchCapybaraJobAd } from './capybara.ts';
+import {
+	type CapybaraWidgetConfig,
+	detectCapybaraMicrosite,
+	fetchCapybaraJobAd,
+} from './capybara.ts';
 import {
 	type JobsCzActorInput,
 	type NormalizedJobRecord,
@@ -30,6 +34,12 @@ import {
 	makeChargeMeterLayer,
 	makeInMemoryDeduplicationLayer,
 } from './guardrails.ts';
+import {
+	canAcceptRecord,
+	canCommitChargedRecord,
+	canEnqueueNextPage,
+	canTriggerLanguageFallback,
+} from './invariants.ts';
 import {
 	FRIENDLY_USER_AGENT,
 	FriendlyRateLimiter,
@@ -128,7 +138,7 @@ function finalizeRecordEffect(
 		const dedup = yield* DeduplicationStore;
 		const meter = yield* ChargeMeter;
 
-		if (records.length >= input.maxItems || (yield* meter.isLimitReached())) {
+		if (!canAcceptRecord(records.length, input.maxItems, yield* meter.isLimitReached())) {
 			return false;
 		}
 
@@ -160,6 +170,12 @@ function finalizeRecordEffect(
 			return false;
 		}
 
+		// Charge BEFORE pushing so user PPE spend caps can never be exceeded (verified by crawlPipeline.tla.ts)
+		const chargeRes = yield* meter.charge(PPE_EVENTS.JOB_LISTING_SCRAPED, 1);
+		if (!canCommitChargedRecord(chargeRes.chargedCount, chargeRes.eventChargeLimitReached)) {
+			return false;
+		}
+
 		yield* dedup.markSeen(record.jobId);
 		records.push(record);
 		counters.languageBreakdown[record.languageMutation] += 1;
@@ -172,7 +188,6 @@ function finalizeRecordEffect(
 			yield* Effect.promise(() => Promise.resolve(onRecord(record)));
 		}
 
-		const chargeRes = yield* meter.charge(PPE_EVENTS.JOB_LISTING_SCRAPED, 1);
 		if (record.isExternalAts && !chargeRes.eventChargeLimitReached) {
 			yield* meter.charge(PPE_EVENTS.EXTERNAL_ATS_ENRICHED, 1);
 		}
@@ -276,7 +291,14 @@ function runFixturePipelineEffect(
 
 		yield* processLanguage(plan.primary);
 
-		if (plan.allowFallback && records.length < input.maxItems && !(yield* meter.isLimitReached())) {
+		if (
+			canTriggerLanguageFallback(
+				plan.allowFallback,
+				records.length,
+				input.maxItems,
+				yield* meter.isLimitReached(),
+			)
+		) {
 			counters.fallbackLanguageTriggered = true;
 			yield* processLanguage(plan.alternate);
 		}
@@ -366,6 +388,7 @@ function runLiveCrawlerEffect(
 		const limiter = yield* FriendlyRateLimiter;
 		const records: NormalizedJobRecord[] = [];
 		const enqueuedJobIds = new Set<string>();
+		const widgetConfigCache = new Map<string, CapybaraWidgetConfig>();
 		const nowMs = options.nowMs ?? Date.now();
 		const scrapedAt = new Date(nowMs).toISOString();
 		const plan = resolveLanguagePlan(input);
@@ -421,9 +444,9 @@ function runLiveCrawlerEffect(
 						};
 					},
 				],
-				async requestHandler({ request, body, response }) {
+				async requestHandler({ request, $, body, response }) {
 					const limitReached = await Effect.runPromise(meter.isLimitReached());
-					if (records.length >= input.maxItems || limitReached) {
+					if (!canAcceptRecord(records.length, input.maxItems, limitReached)) {
 						crawler.stop();
 						return;
 					}
@@ -452,7 +475,7 @@ function runLiveCrawlerEffect(
 					counters.pagesCrawled += 1;
 
 					if (userData.kind === 'search') {
-						const searchData = extractSearchPage(html, effectiveUrl);
+						const searchData = extractSearchPage(html, effectiveUrl, $);
 						counters.jobsDiscovered += searchData.cards.length;
 						emitProgress(`Discovered ${counters.jobsDiscovered} listings, fetching details`);
 
@@ -499,8 +522,13 @@ function runLiveCrawlerEffect(
 								: null);
 						if (
 							nextUrl &&
-							currentPage < input.maxPagesPerSearch &&
-							records.length < input.maxItems &&
+							canEnqueueNextPage(
+								currentPage,
+								input.maxPagesPerSearch,
+								records.length,
+								input.maxItems,
+								limitReached,
+							) &&
 							searchData.cards.length > 0
 						) {
 							const safeNext = await Effect.runPromise(
@@ -518,11 +546,11 @@ function runLiveCrawlerEffect(
 						return;
 					}
 
-					// Detail page extraction (with Capybara GraphQL enrichment for *.jobs.cz career portals)
-					const capybaraHint = detectCapybaraMicrosite(html, effectiveUrl);
+					// Detail page extraction (reuse Crawlee's pre-parsed $ to avoid redundant cheerio.load)
+					const capybaraHint = detectCapybaraMicrosite(html, effectiveUrl, $);
 					let draft = null;
 					if (capybaraHint) {
-						const capybaraData = await fetchCapybaraJobAd(capybaraHint, limiter);
+						const capybaraData = await fetchCapybaraJobAd(capybaraHint, limiter, widgetConfigCache);
 						if (capybaraData) {
 							draft = extractCapybaraJobDetail(capybaraData.jobAd, effectiveUrl, {
 								cardFallback: userData.cardFallback,
@@ -542,6 +570,7 @@ function runLiveCrawlerEffect(
 							cardFallback: userData.cardFallback,
 							extractContacts: input.extractContacts,
 							nowMs,
+							preloadedDom: $,
 						});
 					}
 
@@ -589,6 +618,15 @@ function runLiveCrawlerEffect(
 						),
 					);
 					emitProgress(`Scraping job details (${records.length}/${input.maxItems})`);
+					if (
+						!canAcceptRecord(
+							records.length,
+							input.maxItems,
+							await Effect.runPromise(meter.isLimitReached()),
+						)
+					) {
+						crawler.stop();
+					}
 				},
 				failedRequestHandler({ request }, error) {
 					counters.warnings.push(
@@ -604,6 +642,17 @@ function runLiveCrawlerEffect(
 			}
 		};
 
+		// Audit raw startUrls against SSRF/host policy so blocked URLs are always reflected in telemetry
+		for (const rawStartUrl of input.startUrls) {
+			const startCheck = yield* Effect.result(
+				assertSafeTargetUrlEffect(rawStartUrl, { allowExternalHosts: false }),
+			);
+			if (startCheck._tag === 'Failure') {
+				counters.securityBlockedUrls += 1;
+				counters.warnings.push(`Blocked startUrl (${rawStartUrl}): ${startCheck.failure.reason}`);
+			}
+		}
+
 		const primaryTargets = buildSearchUrls(input);
 		yield* Effect.tryPromise({
 			try: () => runPhase(primaryTargets),
@@ -615,7 +664,9 @@ function runLiveCrawlerEffect(
 		});
 
 		const limitReached = yield* meter.isLimitReached();
-		if (plan.allowFallback && records.length < input.maxItems && !limitReached) {
+		if (
+			canTriggerLanguageFallback(plan.allowFallback, records.length, input.maxItems, limitReached)
+		) {
 			counters.fallbackLanguageTriggered = true;
 			const alternateTargets = buildSearchUrls(input, plan.alternate);
 			yield* Effect.tryPromise({

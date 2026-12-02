@@ -1,5 +1,10 @@
 import * as cheerio from 'cheerio';
 import { Effect } from 'effect';
+import {
+	MAX_SCRIPT_REDIRECTS,
+	MAX_WIDGET_CACHE_ENTRIES,
+	canFollowRedirectHop,
+} from './invariants.ts';
 import { FRIENDLY_USER_AGENT } from './rateLimiter.ts';
 import { assertSafeTargetUrlEffect, isJobsCzBrandedSubdomain } from './security.ts';
 
@@ -229,6 +234,7 @@ function extractInlineCapybaraWidgetConfig(html: string): CapybaraWidgetConfig |
 export function detectCapybaraMicrosite(
 	html: string,
 	pageUrl: string,
+	preloadedDom?: cheerio.CheerioAPI,
 ): CapybaraMicrositeHint | null {
 	if (!isJobsCzBrandedSubdomain(pageUrl)) return null;
 
@@ -248,8 +254,13 @@ export function detectCapybaraMicrosite(
 		};
 	}
 
-	// Tier B: External /assets/js/...script.min.js bundle with #vacancy-detail shell
-	const $ = cheerio.load(html);
+	// Fast-path guard avoids full Cheerio DOM parse when Capybara shell markers are absent
+	if (!html.includes('vacancy-detail') && !html.includes('cp-loader--detail')) {
+		return null;
+	}
+
+	// Tier B: External /assets/js/...script.min.js or react.min.js bundle with #vacancy-detail shell
+	const $ = preloadedDom ?? cheerio.load(html);
 	const detailRoot = $('#vacancy-detail, .cp-loader--detail').first();
 	if (detailRoot.length === 0) return null;
 
@@ -358,9 +369,7 @@ export function extractCapybaraWidgetConfig(
 	}
 }
 
-const widgetConfigCache = new Map<string, CapybaraWidgetConfig>();
 const REDIRECT_STATUS_CODES = new Set([301, 302, 307, 308]);
-const MAX_SCRIPT_REDIRECTS = 2;
 
 async function fetchJobsCzScriptSafely(
 	initialUrl: string,
@@ -393,7 +402,7 @@ async function fetchJobsCzScriptSafely(
 
 			if (REDIRECT_STATUS_CODES.has(res.status)) {
 				const location = res.headers.get('location');
-				if (!location || hop === MAX_SCRIPT_REDIRECTS) return null;
+				if (!location || !canFollowRedirectHop(hop, MAX_SCRIPT_REDIRECTS)) return null;
 				currentUrl = new URL(location, safeUrl).toString();
 				continue;
 			}
@@ -436,9 +445,10 @@ function scoreScriptPriority(url: string): number {
 export async function fetchCapybaraJobAd(
 	hint: CapybaraMicrositeHint,
 	limiter: { acquireSlot: (host: string) => Effect.Effect<number> },
+	widgetConfigCache?: Map<string, CapybaraWidgetConfig>,
 ): Promise<{ readonly jobAd: CapybaraJobAdPayload; readonly replyPath?: string } | null> {
 	const cacheKey = `${hint.host}::${hint.widgetName}`;
-	let config = hint.inlineConfig ?? widgetConfigCache.get(cacheKey) ?? null;
+	let config = hint.inlineConfig ?? widgetConfigCache?.get(cacheKey) ?? null;
 
 	if (!config) {
 		// Prioritize non-common script.min.js first, then react.min.js chunk loaders
@@ -459,8 +469,12 @@ export async function fetchCapybaraJobAd(
 			const extracted = extractCapybaraWidgetConfig(jsText, hint.widgetName);
 			if (extracted) {
 				config = extracted;
-				if (widgetConfigCache.size > 100) widgetConfigCache.clear();
-				widgetConfigCache.set(cacheKey, extracted);
+				if (widgetConfigCache) {
+					if (widgetConfigCache.size >= MAX_WIDGET_CACHE_ENTRIES) {
+						widgetConfigCache.clear();
+					}
+					widgetConfigCache.set(cacheKey, extracted);
+				}
 				break;
 			}
 
