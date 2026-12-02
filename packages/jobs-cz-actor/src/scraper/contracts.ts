@@ -233,18 +233,22 @@ export const DEFAULT_ACTOR_INPUT: JobsCzActorInput = {
 function cleanStringList(
 	items: readonly string[] | undefined,
 	maxCount: number,
+	splitDelimiters: boolean = false,
 ): readonly string[] {
 	if (!items) return [];
 	const seen = new Set<string>();
 	const result: string[] = [];
 	for (const raw of items) {
-		const trimmed = raw.trim();
-		if (!trimmed || trimmed.length > 160) continue;
-		const key = trimmed.toLowerCase();
-		if (seen.has(key)) continue;
-		seen.add(key);
-		result.push(trimmed);
-		if (result.length >= maxCount) break;
+		const parts = splitDelimiters ? raw.split(/[,;]+/) : [raw];
+		for (const part of parts) {
+			const trimmed = part.trim();
+			if (!trimmed || trimmed.length > 160) continue;
+			const key = trimmed.toLowerCase();
+			if (seen.has(key)) continue;
+			seen.add(key);
+			result.push(trimmed);
+			if (result.length >= maxCount) return result;
+		}
 	}
 	return result;
 }
@@ -278,10 +282,10 @@ export function parseActorInputEffect(
 			.map((entry) => (typeof entry === 'string' ? entry.trim() : entry.url.trim()))
 			.filter((u) => u.length > 0);
 
-		const searchQueries = cleanStringList(decoded.searchQueries, 25);
-		const locations = cleanStringList(decoded.locations, 20);
-		const categories = cleanStringList(decoded.categories, 15);
-		const requiredLanguages = cleanStringList(decoded.requiredLanguages, 10);
+		const searchQueries = cleanStringList(decoded.searchQueries, 25, true);
+		const locations = cleanStringList(decoded.locations, 20, true);
+		const categories = cleanStringList(decoded.categories, 15, false);
+		const requiredLanguages = cleanStringList(decoded.requiredLanguages, 10, true);
 		const employer = (decoded.employer ?? '').trim();
 
 		const radiusKm = decoded.radiusKm ?? DEFAULT_ACTOR_INPUT.radiusKm;

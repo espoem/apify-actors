@@ -44,6 +44,18 @@ describe('Jobs.cz Deep-Module Scraper (Effect v4)', () => {
 		expect(parsed.requestDelayMs).toBe(600);
 		expect(parsed.languageMutation).toBe('auto');
 
+		const splitParsed = parseActorInput({
+			searchQueries: ['typescript,javascript; python'],
+			locations: ['brno,ostrava'],
+			requiredLanguages: ['English, Czech'],
+			categories: ['IS/IT: Konzultace, analýzy a projektové řízení'],
+		});
+		expect(splitParsed.searchQueries).toEqual(['typescript', 'javascript', 'python']);
+		expect(splitParsed.locations).toEqual(['brno', 'ostrava']);
+		expect(splitParsed.requiredLanguages).toEqual(['English', 'Czech']);
+		expect(splitParsed.categories).toEqual(['IS/IT: Konzultace, analýzy a projektové řízení']);
+		expect(buildSearchUrls(splitParsed, 'cs')).toHaveLength(6);
+
 		const exit = Effect.runSyncExit(
 			parseActorInputEffect({
 				searchQueries: ['TypeScript'],
