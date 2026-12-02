@@ -122,10 +122,14 @@ export function isWithinIncrementalWindow(
 	publishedAtIso: string | null,
 	publishedWithinDays: number,
 	nowMs: number = Date.now(),
+	updatedAtIso?: string | null,
 ): boolean {
-	if (publishedWithinDays <= 0 || !publishedAtIso) return true;
-	const parsed = Date.parse(publishedAtIso);
-	if (Number.isNaN(parsed)) return true;
+	if (publishedWithinDays <= 0) return true;
+	const timestamps = [publishedAtIso, updatedAtIso]
+		.map((v) => (v ? Date.parse(v) : Number.NaN))
+		.filter((ms) => !Number.isNaN(ms));
+	if (timestamps.length === 0) return true;
+	const freshestMs = Math.max(...timestamps);
 	const cutoffMs = nowMs - publishedWithinDays * 86_400_000;
-	return parsed >= cutoffMs;
+	return freshestMs >= cutoffMs;
 }

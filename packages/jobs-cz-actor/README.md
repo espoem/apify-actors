@@ -38,7 +38,7 @@ You can search using structured filters (`searchQueries`, `locations`, `categori
 | `educationLevel`               | `"any"`          | Minimum education (`any`, `elementary`, `secondary`, `high-school`, `vocational`, `university`). |
 | `requiredLanguages`            | `[]`             | Required languages (e.g., `English`, `Czech`, `German`).                                         |
 | `employer`                     | `""`             | Filter by employer or recruiting agency name.                                                    |
-| `publishedWithinDays`          | `14`             | Keep only listings published within the last N days (`0` disables date filtering).               |
+| `publishedWithinDays`          | `14`             | Keep only listings published or updated within the last N days (`0` disables date filtering).    |
 | `sortBy`                       | `"date"`         | Sort order: `relevance`, `date`, or `salary`.                                                    |
 | `maxItems`                     | `50`             | Maximum number of job listings to return (`1`–`5000`).                                           |
 | `maxPagesPerSearch`            | `5`              | Maximum search result pages per query (`1`–`100`).                                               |

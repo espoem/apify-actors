@@ -181,6 +181,7 @@ export interface RunTelemetrySummary {
 	readonly jobsExtracted: number;
 	readonly jobsDeduplicated: number;
 	readonly jobsFilteredOut: number;
+	readonly filteredOutBreakdown?: Readonly<Record<string, number>>;
 	readonly externalAtsVisited: number;
 	readonly contactsFound: number;
 	readonly rateLimitEvents: number;

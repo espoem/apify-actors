@@ -72,6 +72,7 @@ interface MutableTelemetryCounters {
 	jobsDiscovered: number;
 	jobsDeduplicated: number;
 	jobsFilteredOut: number;
+	filteredOutBreakdown: Record<string, number>;
 	externalAtsVisited: number;
 	contactsFound: number;
 	securityBlockedUrls: number;
@@ -81,12 +82,25 @@ interface MutableTelemetryCounters {
 	warnings: string[];
 }
 
+function classifyFilterReason(reason: string | undefined): string {
+	if (!reason) return 'other';
+	if (reason.includes('window')) return 'outsideDateWindow';
+	if (reason.includes('Salary')) return 'salaryBelowMin';
+	if (reason.includes('Work mode')) return 'workModeMismatch';
+	if (reason.includes('Employment')) return 'employmentTypeMismatch';
+	if (reason.includes('education')) return 'educationExceedsMax';
+	if (reason.includes('language')) return 'languageMismatch';
+	if (reason.includes('Employer')) return 'employerMismatch';
+	return 'other';
+}
+
 function createInitialCounters(): MutableTelemetryCounters {
 	return {
 		pagesCrawled: 0,
 		jobsDiscovered: 0,
 		jobsDeduplicated: 0,
 		jobsFilteredOut: 0,
+		filteredOutBreakdown: {},
 		externalAtsVisited: 0,
 		contactsFound: 0,
 		securityBlockedUrls: 0,
@@ -123,14 +137,26 @@ function finalizeRecordEffect(
 			return false;
 		}
 
-		if (!isWithinIncrementalWindow(record.publishedAt, input.publishedWithinDays, nowMs)) {
+		if (
+			!isWithinIncrementalWindow(
+				record.publishedAt,
+				input.publishedWithinDays,
+				nowMs,
+				record.updatedAt,
+			)
+		) {
 			counters.jobsFilteredOut += 1;
+			counters.filteredOutBreakdown.outsideDateWindow =
+				(counters.filteredOutBreakdown.outsideDateWindow ?? 0) + 1;
 			return false;
 		}
 
 		const filterCheck = matchesFacetFilters(record, input, nowMs);
 		if (!filterCheck.matched) {
 			counters.jobsFilteredOut += 1;
+			const reasonKey = classifyFilterReason(filterCheck.reason);
+			counters.filteredOutBreakdown[reasonKey] =
+				(counters.filteredOutBreakdown[reasonKey] ?? 0) + 1;
 			return false;
 		}
 
@@ -466,13 +492,17 @@ function runLiveCrawlerEffect(
 						}
 
 						const currentPage = userData.pageNumber ?? 1;
+						const nextUrl =
+							searchData.nextPageUrl ??
+							(searchData.cards.length >= 25
+								? buildNextPageUrl(request.url, currentPage + 1)
+								: null);
 						if (
+							nextUrl &&
 							currentPage < input.maxPagesPerSearch &&
 							records.length < input.maxItems &&
 							searchData.cards.length > 0
 						) {
-							const nextUrl =
-								searchData.nextPageUrl ?? buildNextPageUrl(request.url, currentPage + 1);
 							const safeNext = await Effect.runPromise(
 								Effect.result(assertSafeTargetUrlEffect(nextUrl, { allowExternalHosts: false })),
 							);
@@ -659,6 +689,7 @@ export function runJobsCzScrapeEffect(
 				jobsExtracted: records.length,
 				jobsDeduplicated: counters.jobsDeduplicated,
 				jobsFilteredOut: counters.jobsFilteredOut,
+				filteredOutBreakdown: { ...counters.filteredOutBreakdown },
 				externalAtsVisited: counters.externalAtsVisited,
 				contactsFound: counters.contactsFound,
 				rateLimitEvents: limiterStats.rateLimitEvents,

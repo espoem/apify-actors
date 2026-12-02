@@ -487,14 +487,17 @@ export function matchesFacetFilters(
 		}
 	}
 
-	if (input.publishedWithinDays > 0 && record.publishedAt) {
-		const publishedMs = Date.parse(record.publishedAt);
-		if (!Number.isNaN(publishedMs)) {
+	if (input.publishedWithinDays > 0) {
+		const timestamps = [record.publishedAt, record.updatedAt]
+			.map((v) => (v ? Date.parse(v) : Number.NaN))
+			.filter((ms) => !Number.isNaN(ms));
+		if (timestamps.length > 0) {
+			const freshestMs = Math.max(...timestamps);
 			const cutoffMs = nowMs - input.publishedWithinDays * 86_400_000;
-			if (publishedMs < cutoffMs) {
+			if (freshestMs < cutoffMs) {
 				return {
 					matched: false,
-					reason: `Published ${record.publishedAt} outside ${input.publishedWithinDays}-day window`,
+					reason: `Published ${record.publishedAt ?? record.updatedAt} outside ${input.publishedWithinDays}-day window`,
 				};
 			}
 		}

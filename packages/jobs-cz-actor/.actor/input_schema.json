@@ -51,7 +51,7 @@
 		"categories": {
 			"title": "Job Categories / Fields",
 			"type": "array",
-			"description": "Jobs.cz professional fields (e.g., it-vyvoj-aplikaci-a-systemu, finance, marketing).",
+			"description": "Jobs.cz professional fields (e.g., is-it-vyvoj-aplikaci-a-systemu, finance, marketing).",
 			"editor": "stringList",
 			"default": []
 		},
@@ -110,7 +110,7 @@
 		"publishedWithinDays": {
 			"title": "Incremental Window (Days)",
 			"type": "integer",
-			"description": "Only keep listings published within the last N days. Set to 0 to disable incremental date filtering.",
+			"description": "Only keep listings published or updated within the last N days. Set to 0 to disable incremental date filtering.",
 			"minimum": 0,
 			"maximum": 365,
 			"default": 14

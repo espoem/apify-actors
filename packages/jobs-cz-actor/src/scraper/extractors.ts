@@ -116,6 +116,7 @@ interface JsonLdJobPosting {
 	};
 	readonly jobBenefits?: string | readonly string[];
 	readonly educationRequirements?: string | { readonly credentialCategory?: string };
+	readonly occupationalCategory?: string | readonly string[];
 }
 
 interface JsonLdOrganization {
@@ -583,9 +584,9 @@ function parseStructuredInfoItems($: cheerio.CheerioAPI): ParsedInfoItems {
 			return;
 		}
 		if (/^(?:zařazeno|zarazeno|zařazení|zarazeni|listed in|obor|field|category)$/.test(label)) {
-			// Split on " , " (field/profession boundary) or ", " followed by a capitalized category name,
+			// Split on " , " (field/profession boundary) or ", " followed by a capitalized category name or "is/it:",
 			// preserving internal commas like "IS/IT: Konzultace, analýzy a projektové řízení".
-			for (const part of value.split(/\s+,\s+|,(?=\s+[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ])/)) {
+			for (const part of value.split(/\s+,\s+|,(?=\s+(?:[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]|is\/it:))/)) {
 				const trimmed = cleanText(part);
 				if (trimmed && trimmed.length <= 80) categories.push(trimmed);
 			}
@@ -886,10 +887,27 @@ export function extractJobDetail(
 		});
 	}
 
-	// Categories (prefer structured dataLayer.category when present; fall back to DOM infoItems)
+	// Categories (prefer structured dataLayer.category when present; fall back to DOM infoItems & JSON-LD occupationalCategory)
 	const categorySet = new Set<string>();
+	const jsonLdCategories: string[] = [];
+	if (jsonLd?.occupationalCategory) {
+		const rawCats =
+			typeof jsonLd.occupationalCategory === 'string'
+				? [jsonLd.occupationalCategory]
+				: jsonLd.occupationalCategory;
+		for (const raw of rawCats) {
+			for (const part of raw.split(/\s+,\s+|,(?=\s+(?:[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]|is\/it:))/)) {
+				const trimmed = cleanText(part);
+				if (trimmed && trimmed.length <= 80) jsonLdCategories.push(trimmed);
+			}
+		}
+	}
 	const primaryCategories =
-		dataLayer.categories.length > 0 ? dataLayer.categories : infoItems.categories;
+		dataLayer.categories.length > 0
+			? dataLayer.categories
+			: infoItems.categories.length > 0
+				? infoItems.categories
+				: jsonLdCategories;
 	for (const cat of [...primaryCategories, ...jsonLdBundle.breadcrumbs]) {
 		const clean = cleanText(cat);
 		if (!isIgnoredCategoryName(clean) && clean.length <= 80) {
