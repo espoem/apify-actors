@@ -1,12 +1,12 @@
 # Architecture Reference — Jobs.cz Apify Actor & Deep-Module SDK
 
-This document defines the system boundaries, Effect v4 service graph, bilingual Jobs.cz (`cs`/`en`) strategy, and operational state machines. Keep these Mermaid diagrams synchronized with `src/scraper/` on every architectural change (see `AGENTS.md`).
+This document defines the system boundaries, Effect v4 service graph, bilingual Jobs.cz (`cs`/`en`) strategy, and operational state machines. Keep these Mermaid diagrams synchronized with `packages/jobs-cz-actor/src/scraper/` on every architectural change (see `AGENTS.md`).
 
 ---
 
 ## 1. Deep-Module Public API Summary
 
-Every module hides high internal complexity behind a minimal, strictly typed public surface exported through `src/scraper/index.ts`.
+Every module hides high internal complexity behind a minimal, strictly typed public surface exported through `packages/jobs-cz-actor/src/scraper/index.ts`.
 
 | Deep Module                                                                                    | Public Exports                                                                                                        | Complexity Encapsulated                                                                                                                       |
 | :--------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -41,29 +41,29 @@ flowchart LR
 ## 3. Deep-Module & Effect v4 Layer Dependency Graph
 
 ```mermaid
-graph TD
-	subgraph Entrypoints
-		A1[src/actor/main.ts<br/>Apify Cloud / CLI]
-		A2[server.ts<br/>Fastify v5 + Vite+ Workbench API]
-		A3[src/scraper/index.ts<br/>Public TypeScript SDK / vp pack]
+flowchart TD
+	subgraph Entrypoints["Entrypoints"]
+		A1["packages/jobs-cz-actor/src/actor/main.ts\nApify Cloud / CLI"]
+		A2["apps/workbench/server.ts\nFastify v5 + Vite+ Workbench API"]
+		A3["packages/jobs-cz-actor/src/scraper/index.ts\nPublic TypeScript SDK / vp pack"]
 	end
 
-	subgraph EffectV4[Effect v4 Service & Layer Core]
-		L1[Contracts & Schema Validation<br/>Data.TaggedError + Schema]
-		L2[Security Guard Layer<br/>SSRF + IP Blocklist + CSV Neutralizer]
-		L3[FriendlyRateLimiter Service<br/>Context.Service + Jitter + Retry-After]
-		L4[Guardrails Layer<br/>DeduplicationStore + ChargeMeter]
+	subgraph EffectV4["Effect v4 Service & Layer Core"]
+		L1["Contracts & Schema Validation\nData.TaggedError + Schema"]
+		L2["Security Guard Layer\nSSRF + IP Blocklist + CSV Neutralizer"]
+		L3["FriendlyRateLimiter Service\nContext.Service + Jitter + Retry-After"]
+		L4["Guardrails Layer\nDeduplicationStore + ChargeMeter"]
 	end
 
-	subgraph Domain[Pure Extraction & Compilation]
-		D1[urlCompiler.ts<br/>CZ/EN URLs + Facet Matcher]
-		D2[extractors.ts<br/>4-Tier Cheerio Engine]
-		D3[normalizers.ts<br/>Bilingual Salary/Date/Contacts]
+	subgraph Domain["Pure Extraction & Compilation"]
+		D1["urlCompiler.ts\nCZ/EN URLs + Facet Matcher"]
+		D2["extractors.ts\n4-Tier Cheerio Engine"]
+		D3["normalizers.ts\nBilingual Salary / Date / Contacts"]
 	end
 
-	subgraph Runtime[Execution & Platform]
-		R1[orchestrator.ts<br/>Crawlee v4 CheerioCrawler]
-		R2[apifyAdapter.ts<br/>Apify v4 Actor Lifecycle + PPE]
+	subgraph Runtime["Execution & Platform"]
+		R1["orchestrator.ts\nCrawlee v4 CheerioCrawler"]
+		R2["apifyAdapter.ts\nApify v4 Actor Lifecycle + PPE"]
 	end
 
 	A1 --> R2

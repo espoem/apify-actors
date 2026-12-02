@@ -12,16 +12,16 @@ All code, comments, schemas, commit messages, tests, and documentation **must be
 
 Follow John Ousterhout's deep-module principle:
 
-- Every module in `src/scraper/` must expose a **small, stable, strongly typed public API** while hiding URL encoding quirks, bilingual parsing, DOM template diversity, SSRF checks, friendly rate limiting, and retry complexity inside the module.
-- External consumers (the Apify Actor entrypoint, library callers, and the Fastify v5 Workbench bridge) must import only from `src/scraper/index.ts`.
+- Every module in `packages/jobs-cz-actor/src/scraper/` must expose a **small, stable, strongly typed public API** while hiding URL encoding quirks, bilingual parsing, DOM template diversity, SSRF checks, friendly rate limiting, and retry complexity inside the module.
+- External consumers (the Apify Actor entrypoint, library callers, and the Fastify v5 Workbench bridge) must import only from `packages/jobs-cz-actor/src/scraper/index.ts` (or `@espoem/jobs-cz-actor`).
 - Never leak Cheerio instances, raw HTTP response objects, or Apify SDK globals across module boundaries.
 
 ### Effect v4 Discipline
 
-- Model domain failures explicitly using `Data.TaggedError` in `src/scraper/errors.ts`. Never throw untyped strings or swallow errors silently.
+- Model domain failures explicitly using `Data.TaggedError` in `packages/jobs-cz-actor/src/scraper/errors.ts`. Never throw untyped strings or swallow errors silently.
 - Validate untrusted external boundaries (Actor inputs, API request payloads) with `Schema` from `effect`.
 - Define stateful/side-effecting infrastructure (`FriendlyRateLimiter`, `DeduplicationStore`, `ChargeMeter`) as Effect `Context.Service` + `Layer` implementations so unit tests run deterministically without network or Apify Cloud tokens.
-- Keep `src/scraper/index.ts` ergonomic by offering both Effect-native (`*Effect`) and Promise-returning convenience wrappers.
+- Keep `packages/jobs-cz-actor/src/scraper/index.ts` ergonomic by offering both Effect-native (`*Effect`) and Promise-returning convenience wrappers.
 
 ### Bilingual Jobs.cz Coverage (CZ & EN Mutations)
 
@@ -31,8 +31,8 @@ Follow John Ousterhout's deep-module principle:
 ### Zero Implicit State (SolidJS 2.x UI & Runtime)
 
 - **Never** rely on hidden module-level mutable singletons or conflicting boolean flags (`isLoading && isError && hasData`).
-- All Workbench UI state must flow through the explicit discriminated-union state machine and pure reducer in `src/workbench/state.ts`, mounted via **SolidJS 2.x** (`solid-js@2.x`, `@solidjs/web@2.x`), **Solid Primitives** (`@solid-primitives/storage`, `@solid-primitives/scheduled`, `@solid-primitives/keyboard`), and **TanStack** (`@tanstack/solid-query`, `@tanstack/table-core`).
-- Every transition in `src/workbench/state.ts` must be covered by deterministic unit tests.
+- All Workbench UI state must flow through the explicit discriminated-union state machine and pure reducer in `apps/workbench/src/workbench/state.ts`, mounted via **SolidJS 2.x** (`solid-js@2.x`, `@solidjs/web@2.x`), **Solid Primitives** (`@solid-primitives/storage`, `@solid-primitives/scheduled`, `@solid-primitives/keyboard`), and **TanStack** (`@tanstack/solid-query`, `@tanstack/table-core`).
+- Every transition in `apps/workbench/src/workbench/state.ts` must be covered by deterministic unit tests.
 
 ---
 
@@ -65,7 +65,7 @@ All local runtime binaries are pinned via **`mise`** (`mise.toml`), Git hooks ar
 
 | Tool       | Purpose                                                           | Configuration             |
 | :--------- | :---------------------------------------------------------------- | :------------------------ |
-| `mise`     | Pins Node 22, `hk`, and `apify-cli`                               | `mise.toml`               |
+| `mise`     | Pins Node 26, `bun`, `hk`, and `apify-cli`                        | `mise.toml`               |
 | `hk`       | Fast parallel `pre-commit` and `pre-push` Git hooks invoking `vp` | `hk.pkl`                  |
 | `vp fmt`   | Oxfmt formatting with **hard tabs** (`useTabs: true`)             | `vite.config.ts` (`fmt`)  |
 | `vp check` | Unified formatting, **type-aware Oxlint**, and type checking      | `vite.config.ts` (`lint`) |
@@ -77,11 +77,12 @@ All local runtime binaries are pinned via **`mise`** (`mise.toml`), Git hooks ar
 Before declaring any change complete:
 
 ```bash
-npm run fmt:check
-npm run lint
-npm run test
-npm run pack:sdk
-npm run build
+bun run fmt:check
+bun run lint
+bun run typecheck
+bun run test
+bun run pack:sdk
+bun run build
 ```
 
 ---
@@ -101,4 +102,27 @@ Whenever you modify a public module signature, input/dataset schema, crawler sta
 - [ ] `docs/APIFY_SETUP.md` — Update Apify CLI, Proxy, PPE events, or `mise`/`hk` steps.
 - [ ] `docs/RUNBOOK.md` — Update troubleshooting playbooks, alerts, or recovery steps.
 - [ ] `docs/SECURITY.md` — Update STRIDE threats and OWASP Top 10 control mappings.
-- [ ] `.actor/input_schema.json` & `.actor/dataset_schema.json` — Keep 1:1 parity with `src/scraper/contracts.ts`.
+- [ ] `packages/jobs-cz-actor/.actor/input_schema.json` & `packages/jobs-cz-actor/.actor/dataset_schema.json` — Keep 1:1 parity with `packages/jobs-cz-actor/src/scraper/contracts.ts`.
+
+---
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues (`espoem/apify-actors` via `gh`). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context (`GLOSSARY.md` + `docs/adr/` at the repo root). See `docs/agents/domain.md`.
+
+### Verify commands
+
+- Formatter: `bun run fmt:check`
+- Linter: `bun run lint`
+- Type check: `bun run typecheck`
+- Test: `bun run test`

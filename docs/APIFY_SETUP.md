@@ -12,7 +12,7 @@ Runtime binaries are pinned in `mise.toml`, Git hooks are managed via `hk.pkl`, 
 # 1. Install mise (if not already installed)
 curl https://mise.run | sh
 
-# 2. Install pinned Node 22, hk, and apify-cli
+# 2. Install pinned Node 26, bun, hk, and apify-cli
 mise install
 
 # 3. Install project dependencies (including vite-plus) and activate hk Git hooks
@@ -38,7 +38,7 @@ Launch the Fastify v5 + Vite+ Workbench on `http://localhost:3000`:
 ```bash
 mise run workbench
 # or
-npm run dev
+bun run dev
 ```
 
 From the Workbench you can:
@@ -72,9 +72,9 @@ Create `storage/key_value_stores/default/INPUT.json`:
 Run the Actor locally:
 
 ```bash
-npm run start:actor
-# or via Apify CLI
-apify run
+bun run start:actor
+# or via Apify CLI from the actor package
+cd packages/jobs-cz-actor && apify run
 ```
 
 Outputs are written to:
@@ -91,14 +91,15 @@ Outputs are written to:
 apify login
 
 # Push Actor source, Dockerfile, and .actor/* schemas to Apify Cloud
+cd packages/jobs-cz-actor
 apify push
 ```
 
 The Apify platform automatically reads:
 
-- `.actor/actor.json` — Actor metadata, Node 22 `Dockerfile`, and schema bindings.
-- `.actor/input_schema.json` — Generates the interactive Apify Console input form.
-- `.actor/dataset_schema.json` — Configures the default Jobs.cz Overview table view in Apify Console.
+- `packages/jobs-cz-actor/.actor/actor.json` — Actor metadata, Node 26 `Dockerfile`, and schema bindings.
+- `packages/jobs-cz-actor/.actor/input_schema.json` — Generates the interactive Apify Console input form.
+- `packages/jobs-cz-actor/.actor/dataset_schema.json` — Configures the default Jobs.cz Overview table view in Apify Console.
 
 ---
 
@@ -114,7 +115,7 @@ Jobs.cz serves Czech regional audiences and enforces polite rate thresholds:
 
 ## 5. Pay-Per-Event (PPE) Monetization Setup
 
-In **Apify Console → Actor → Publication & Monetization → Pay per event**, register these exact event names matching `src/scraper/guardrails.ts`:
+In **Apify Console → Actor → Publication & Monetization → Pay per event**, register these exact event names matching `packages/jobs-cz-actor/src/scraper/guardrails.ts`:
 
 | Event Name              | Trigger Condition                                                                               | Suggested Unit       |
 | :---------------------- | :---------------------------------------------------------------------------------------------- | :------------------- |

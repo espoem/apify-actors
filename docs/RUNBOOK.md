@@ -26,12 +26,12 @@ Inspect `RUN_SUMMARY` in the run's default Key-Value Store after every scheduled
 
 1. Reproduce deterministically against saved HTML fixtures:
    ```bash
-   npm run test
+   bun run test
    ```
-2. Fetch a fresh live search page and `/rpd/{id}/` detail page (both Czech `/prace/` and English `/en/jobs/` mutations) and compare selectors against `src/scraper/extractors.ts`.
+2. Fetch a fresh live search page and `/rpd/{id}/` detail page (both Czech `/prace/` and English `/en/jobs/` mutations) and compare selectors against `packages/jobs-cz-actor/src/scraper/extractors.ts`.
 3. Update the tiered extractor (`extractSearchPage` or `extractJobDetail`) preserving Tier 1 (`JSON-LD`) precedence so future CSS renames remain resilient.
-4. Add a new regression HTML fixture to `src/scraper/fixtures.ts` and a unit assertion in `src/scraper/scraper.test.ts`.
-5. Run the **4-Member Review Tank** checklist from `AGENTS.md`, run `mise run check`, and re-push via `apify push`.
+4. Add a new regression HTML fixture to `packages/jobs-cz-actor/src/scraper/fixtures.ts` and a unit assertion in `packages/jobs-cz-actor/src/scraper/scraper.test.ts`.
+5. Run the **4-Member Review Tank** checklist from `AGENTS.md`, run `mise run check`, and re-push via `cd packages/jobs-cz-actor && apify push`.
 
 ### Playbook B: HTTP 429 / Rate Limiting / Bot Challenge
 
@@ -73,7 +73,7 @@ Inspect `RUN_SUMMARY` in the run's default Key-Value Store after every scheduled
 Before tagging a production Apify build:
 
 - [ ] `mise run check` passes (`vp check` formatting/type-aware lint/typecheck and all Vitest suites with coverage).
-- [ ] `npm run pack:sdk` emits clean ESM + `.d.ts` SDK artifacts under `dist-sdk/`.
+- [ ] `bun run pack:sdk` emits clean ESM + `.d.ts` SDK artifacts under `packages/jobs-cz-actor/dist-sdk/`.
 - [ ] Fixture mode run produces expected records across all 4 templates (`json-ld`, `jobs-standard`, `branded-microsite`, `external-ats`) and both `cs`/`en` mutations.
-- [ ] `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, and `.actor/*.json` match the latest code.
+- [ ] `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, and `packages/jobs-cz-actor/.actor/*.json` match the latest code.
 - [ ] 4-Member Model Review Tank sign-off recorded on the change.
