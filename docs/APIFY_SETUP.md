@@ -99,7 +99,9 @@ The Apify platform automatically reads:
 
 - `packages/jobs-cz-actor/.actor/actor.json` — Actor metadata, Node 26 `Dockerfile`, and schema bindings.
 - `packages/jobs-cz-actor/.actor/input_schema.json` — Generates the interactive Apify Console input form.
-- `packages/jobs-cz-actor/.actor/dataset_schema.json` — Configures the default Jobs.cz Overview table view in Apify Console.
+- `packages/jobs-cz-actor/.actor/output_schema.json` — Exposes direct Console links to dataset views and `RUN_SUMMARY`.
+- `packages/jobs-cz-actor/.actor/dataset_schema.json` — Defines all 35 `NormalizedJobRecord` fields and the Jobs.cz Overview table view.
+- `packages/jobs-cz-actor/.actor/key_value_store_schema.json` — Surfaces `RUN_SUMMARY` in a dedicated Key-Value Store collection.
 
 ---
 

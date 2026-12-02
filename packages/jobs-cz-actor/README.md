@@ -31,7 +31,7 @@ You can search using structured filters (`searchQueries`, `locations`, `categori
 | `startUrls`                    | `[]`             | Direct Jobs.cz search, category, or detail (`/rpd/{id}/`) URLs in Czech or English.              |
 | `languageMutation`             | `"auto"`         | `"auto"`, `"cs"` (`jobs.cz/prace`), or `"en"` (`jobs.cz/en/jobs`).                               |
 | `fallbackToAlternateLanguage`  | `true`           | Also query the alternate language mutation if the primary returns fewer than `maxItems`.         |
-| `categories`                   | `[]`             | Jobs.cz field slugs (e.g., `it-vyvoj-aplikaci-a-systemu`, `finance`, `marketing`).               |
+| `categories`                   | `[]`             | Jobs.cz field slugs (e.g., `is-it-vyvoj-aplikaci-a-systemu`, `finance`, `marketing`).            |
 | `employmentTypes`              | `[]`             | Filter by `full-time`, `part-time`, `contractor`, `internship`, or `temporary`.                  |
 | `workModes`                    | `[]`             | Filter by `on-site`, `hybrid`, or `remote`.                                                      |
 | `salaryMin` / `salaryCurrency` | `null` / `"CZK"` | Optional minimum monthly salary threshold (`CZK`, `EUR`, or `USD`).                              |
