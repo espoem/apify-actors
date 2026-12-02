@@ -1,5 +1,6 @@
 [tools]
 node = "26"
+bun = "latest"
 hk = "latest"
 "npm:apify-cli" = "latest"
 

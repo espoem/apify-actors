@@ -23,6 +23,8 @@
       ]
     },
     "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
     "composite": true,
     "noEmit": true
   },

@@ -8,11 +8,9 @@
   },
   "scripts": {
     "dev": "node --env-file-if-exists=../../.env server.ts",
-    "start": "node --env-file-if-exists=../../.env server.ts",
     "build": "vp build",
-    "preview": "vp preview",
-    "typecheck": "tsc --noEmit",
-    "clean": "rm -rf dist coverage"
+    "preview": "PORT=4173 NODE_ENV=production node --env-file-if-exists=../../.env server.ts",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@espoem/jobs-cz-actor": "workspace:*",

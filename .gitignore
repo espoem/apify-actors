@@ -6,7 +6,10 @@ coverage/
 storage/
 .DS_Store
 *.log
+*.tsbuildinfo
 .env*
 !.env.example
 .playwright-cli/
 .scratch/
+.mise/
+mise.lock

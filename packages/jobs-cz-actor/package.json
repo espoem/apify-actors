@@ -7,18 +7,28 @@
   },
   "exports": {
     ".": {
-      "types": "./dist-sdk/index.d.mts",
-      "import": "./dist-sdk/index.mjs",
+      "types": "./src/scraper/index.ts",
+      "import": "./src/scraper/index.ts",
       "default": "./src/scraper/index.ts"
     },
     "./contracts": "./src/scraper/contracts.ts",
     "./security": "./src/scraper/security.ts"
   },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist-sdk/index.d.mts",
+        "import": "./dist-sdk/index.mjs",
+        "default": "./dist-sdk/index.mjs"
+      },
+      "./contracts": "./src/scraper/contracts.ts",
+      "./security": "./src/scraper/security.ts"
+    }
+  },
   "scripts": {
     "start:actor": "node src/actor/main.ts",
     "pack:sdk": "vp pack",
-    "typecheck": "tsc --noEmit",
-    "clean": "rm -rf dist-sdk coverage storage"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "apify": "4.0.0-rc.2",

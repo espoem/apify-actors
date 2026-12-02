@@ -1,6 +1,24 @@
 import { defineConfig } from 'vite-plus';
 
+const apiProxyTarget = `http://127.0.0.1:${process.env.PORT || 3000}`;
+
 export default defineConfig({
+	server: {
+		proxy: {
+			'/api': {
+				target: apiProxyTarget,
+				changeOrigin: true,
+			},
+		},
+	},
+	preview: {
+		proxy: {
+			'/api': {
+				target: apiProxyTarget,
+				changeOrigin: true,
+			},
+		},
+	},
 	fmt: {
 		useTabs: true,
 		tabWidth: 2,
@@ -15,6 +33,7 @@ export default defineConfig({
 			'**/node_modules/**',
 			'**/storage/**',
 			'.playwright-cli/**',
+			'.mise/**',
 			'**/.actor/**',
 			'**/package.json',
 			'package-lock.json',
@@ -49,6 +68,7 @@ export default defineConfig({
 			'**/node_modules/**',
 			'**/storage/**',
 			'.playwright-cli/**',
+			'.mise/**',
 		],
 	},
 	test: {

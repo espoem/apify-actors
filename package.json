@@ -12,7 +12,6 @@
   ],
   "scripts": {
     "dev": "bun --filter @espoem/jobs-cz-workbench dev",
-    "start": "bun --filter @espoem/jobs-cz-workbench start",
     "start:actor": "bun --filter @espoem/jobs-cz-actor start:actor",
     "build": "bun --filter @espoem/jobs-cz-workbench build",
     "pack:sdk": "bun --filter @espoem/jobs-cz-actor pack:sdk",

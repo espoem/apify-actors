@@ -32,5 +32,19 @@ export default defineConfig({
 	server: {
 		hmr: process.env.DISABLE_HMR !== 'true',
 		watch: process.env.DISABLE_HMR === 'true' ? null : {},
+		proxy: {
+			'/api': {
+				target: `http://127.0.0.1:${process.env.PORT || 3000}`,
+				changeOrigin: true,
+			},
+		},
+	},
+	preview: {
+		proxy: {
+			'/api': {
+				target: `http://127.0.0.1:${process.env.PORT || 3000}`,
+				changeOrigin: true,
+			},
+		},
 	},
 });
