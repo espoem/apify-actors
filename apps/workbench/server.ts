@@ -52,26 +52,35 @@ const ALLOWED_SCHEMAS: Readonly<Record<string, string>> = {
 	dataset: 'packages/jobs-cz-actor/.actor/dataset_schema.json',
 };
 
-// Sliding-window API rate limiter (OWASP A04 / STRIDE DoS protection)
-const scrapeWindowHits = new Map<string, number[]>();
+// Sliding-window API rate limiter factory (scoped per server instance, bounded client map)
 const SCRAPE_WINDOW_MS = 60_000;
 const SCRAPE_MAX_REQUESTS_PER_WINDOW = 30;
+const MAX_RATE_LIMIT_CLIENTS = 1_000;
 
-async function apiRateLimitPreHandler(req: FastifyRequest, reply: FastifyReply): Promise<void> {
-	const clientKey = req.ip || 'local';
-	const now = Date.now();
-	const history = (scrapeWindowHits.get(clientKey) ?? []).filter(
-		(ts) => now - ts < SCRAPE_WINDOW_MS,
-	);
-	if (history.length >= SCRAPE_MAX_REQUESTS_PER_WINDOW) {
-		reply.header('Retry-After', '10');
-		await reply.code(429).send({
-			error: 'Rate limit exceeded. Please wait briefly before running another scrape.',
-		});
-		return;
-	}
-	history.push(now);
-	scrapeWindowHits.set(clientKey, history);
+function createApiRateLimitPreHandler() {
+	const scrapeWindowHits = new Map<string, number[]>();
+	return async function apiRateLimitPreHandler(
+		req: FastifyRequest,
+		reply: FastifyReply,
+	): Promise<void> {
+		const clientKey = req.ip || 'local';
+		const now = Date.now();
+		if (scrapeWindowHits.size >= MAX_RATE_LIMIT_CLIENTS && !scrapeWindowHits.has(clientKey)) {
+			scrapeWindowHits.clear();
+		}
+		const history = (scrapeWindowHits.get(clientKey) ?? []).filter(
+			(ts) => now - ts < SCRAPE_WINDOW_MS,
+		);
+		if (history.length >= SCRAPE_MAX_REQUESTS_PER_WINDOW) {
+			reply.header('Retry-After', '10');
+			await reply.code(429).send({
+				error: 'Rate limit exceeded. Please wait briefly before running another scrape.',
+			});
+			return;
+		}
+		history.push(now);
+		scrapeWindowHits.set(clientKey, history);
+	};
 }
 
 function readConfinedWorkspaceFile(relativePath: string): Promise<string> {
@@ -133,6 +142,7 @@ async function createApp() {
 		bodyLimit: 100 * 1024,
 		trustProxy: false,
 	});
+	const apiRateLimitPreHandler = createApiRateLimitPreHandler();
 
 	app.addHook('onSend', async (_req, reply, payload) => {
 		reply.header('X-Content-Type-Options', 'nosniff');
