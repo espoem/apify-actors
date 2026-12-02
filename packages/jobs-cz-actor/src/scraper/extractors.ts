@@ -235,6 +235,17 @@ function looksLikeSalaryText(text: string): boolean {
 	);
 }
 
+const CATEGORY_SPLIT_RE = /\s+,\s+|,(?=\s+(?:[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]|is\/it:))/;
+
+function splitCategoryText(raw: string): readonly string[] {
+	const out: string[] = [];
+	for (const part of raw.split(CATEGORY_SPLIT_RE)) {
+		const trimmed = cleanText(part);
+		if (trimmed && trimmed.length <= 80) out.push(trimmed);
+	}
+	return out;
+}
+
 function isIgnoredBenefitTag(text: string): boolean {
 	const lower = text.trim().toLowerCase();
 	return (
@@ -324,8 +335,12 @@ function extractTitleAndEmployerSuffix(rawTitle: string): {
 	return { title: cleaned, employerHint: null };
 }
 
-export function extractSearchPage(html: string, pageUrl: string): SearchPageExtraction {
-	const $ = cheerio.load(html);
+export function extractSearchPage(
+	html: string,
+	pageUrl: string,
+	preloadedDom?: cheerio.CheerioAPI,
+): SearchPageExtraction {
+	const $ = preloadedDom ?? cheerio.load(html);
 	const htmlLang = ($('html').attr('lang') ?? '').toLowerCase();
 	const classifiedPage = classifyJobsCzUrl(pageUrl);
 	const languageMutation: ResolvedLanguage =
@@ -584,12 +599,7 @@ function parseStructuredInfoItems($: cheerio.CheerioAPI): ParsedInfoItems {
 			return;
 		}
 		if (/^(?:zařazeno|zarazeno|zařazení|zarazeni|listed in|obor|field|category)$/.test(label)) {
-			// Split on " , " (field/profession boundary) or ", " followed by a capitalized category name or "is/it:",
-			// preserving internal commas like "IS/IT: Konzultace, analýzy a projektové řízení".
-			for (const part of value.split(/\s+,\s+|,(?=\s+(?:[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]|is\/it:))/)) {
-				const trimmed = cleanText(part);
-				if (trimmed && trimmed.length <= 80) categories.push(trimmed);
-			}
+			categories.push(...splitCategoryText(value));
 			return;
 		}
 		if (
@@ -601,13 +611,13 @@ function parseStructuredInfoItems($: cheerio.CheerioAPI): ParsedInfoItems {
 		}
 	};
 
-	// Classic www.jobs.cz (/rpd/ and /fp/) [data-test="jd-info-item"]
+	// Classic www.jobs.cz (/rpd/ and /fp/) [data-test="jd-info-item"] (avoid expensive DOM clone)
 	$('[data-test="jd-info-item"]').each((_idx, el) => {
 		const item = $(el);
 		const label = item.find('.accessibility-hidden, .sr-only').first().text();
-		const clone = item.clone();
-		clone.find('.accessibility-hidden, .sr-only, svg').remove();
-		const value = clone.text();
+		const valueParagraph = item.find('p').first();
+		const value =
+			valueParagraph.length > 0 ? valueParagraph.text() : item.text().replace(label, '');
 		const href = item.find('a[href]').first().attr('href');
 		processPair(label, value, href);
 	});
@@ -684,9 +694,10 @@ export function extractJobDetail(
 		readonly cardFallback?: Partial<SearchCardSummary>;
 		readonly extractContacts?: boolean;
 		readonly nowMs?: number;
+		readonly preloadedDom?: cheerio.CheerioAPI;
 	} = {},
 ): JobDetailDraft {
-	const $ = cheerio.load(html);
+	const $ = options.preloadedDom ?? cheerio.load(html);
 	const nowMs = options.nowMs ?? Date.now();
 	const isOnJobsCz = isJobsCzHost(pageUrl);
 	const isSubdomainMicrosite = isJobsCzBrandedSubdomain(pageUrl);
@@ -896,10 +907,7 @@ export function extractJobDetail(
 				? [jsonLd.occupationalCategory]
 				: jsonLd.occupationalCategory;
 		for (const raw of rawCats) {
-			for (const part of raw.split(/\s+,\s+|,(?=\s+(?:[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]|is\/it:))/)) {
-				const trimmed = cleanText(part);
-				if (trimmed && trimmed.length <= 80) jsonLdCategories.push(trimmed);
-			}
+			jsonLdCategories.push(...splitCategoryText(raw));
 		}
 	}
 	const primaryCategories =
