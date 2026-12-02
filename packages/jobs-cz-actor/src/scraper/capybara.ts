@@ -359,6 +359,58 @@ export function extractCapybaraWidgetConfig(
 }
 
 const widgetConfigCache = new Map<string, CapybaraWidgetConfig>();
+const REDIRECT_STATUS_CODES = new Set([301, 302, 307, 308]);
+const MAX_SCRIPT_REDIRECTS = 2;
+
+async function fetchJobsCzScriptSafely(
+	initialUrl: string,
+	limiter: { acquireSlot: (host: string) => Effect.Effect<number> },
+): Promise<string | null> {
+	let currentUrl = initialUrl;
+
+	for (let hop = 0; hop <= MAX_SCRIPT_REDIRECTS; hop += 1) {
+		const safetyCheck = await Effect.runPromise(
+			Effect.result(assertSafeTargetUrlEffect(currentUrl, { allowExternalHosts: false })),
+		);
+		if (safetyCheck._tag === 'Failure') return null;
+
+		const safeUrl = safetyCheck.success;
+		const targetHost = new URL(safeUrl).hostname;
+		await Effect.runPromise(limiter.acquireSlot(targetHost));
+
+		const controller = new AbortController();
+		const timeout = setTimeout(() => controller.abort(), 8_000);
+		try {
+			const res = await fetch(safeUrl, {
+				method: 'GET',
+				redirect: 'manual',
+				signal: controller.signal,
+				headers: {
+					'User-Agent': FRIENDLY_USER_AGENT,
+					Accept: 'application/javascript,text/javascript,*/*',
+				},
+			});
+
+			if (REDIRECT_STATUS_CODES.has(res.status)) {
+				const location = res.headers.get('location');
+				if (!location || hop === MAX_SCRIPT_REDIRECTS) return null;
+				currentUrl = new URL(location, safeUrl).toString();
+				continue;
+			}
+
+			if (!res.ok) return null;
+			const contentLength = Number.parseInt(res.headers.get('content-length') ?? '0', 10);
+			if (contentLength > 1_500_000) return null;
+			return (await res.text()).slice(0, 1_500_000);
+		} catch {
+			return null;
+		} finally {
+			clearTimeout(timeout);
+		}
+	}
+
+	return null;
+}
 
 export async function fetchCapybaraJobAd(
 	hint: CapybaraMicrositeHint,
@@ -376,39 +428,14 @@ export async function fetchCapybaraJobAd(
 		});
 
 		for (const scriptUrl of orderedScripts.slice(0, 4)) {
-			const safetyCheck = await Effect.runPromise(
-				Effect.result(assertSafeTargetUrlEffect(scriptUrl, { allowExternalHosts: false })),
-			);
-			if (safetyCheck._tag === 'Failure') continue;
-
-			await Effect.runPromise(limiter.acquireSlot(hint.host));
-			const controller = new AbortController();
-			const timeout = setTimeout(() => controller.abort(), 8_000);
-			try {
-				const res = await fetch(scriptUrl, {
-					method: 'GET',
-					redirect: 'manual',
-					signal: controller.signal,
-					headers: {
-						'User-Agent': FRIENDLY_USER_AGENT,
-						Accept: 'application/javascript,text/javascript,*/*',
-					},
-				});
-				if (!res.ok) continue;
-				const contentLength = Number.parseInt(res.headers.get('content-length') ?? '0', 10);
-				if (contentLength > 1_500_000) continue;
-				const jsText = (await res.text()).slice(0, 1_500_000);
-				const extracted = extractCapybaraWidgetConfig(jsText, hint.widgetName);
-				if (extracted) {
-					config = extracted;
-					if (widgetConfigCache.size > 100) widgetConfigCache.clear();
-					widgetConfigCache.set(cacheKey, extracted);
-					break;
-				}
-			} catch {
-				// Ignore transient script fetch errors
-			} finally {
-				clearTimeout(timeout);
+			const jsText = await fetchJobsCzScriptSafely(scriptUrl, limiter);
+			if (!jsText) continue;
+			const extracted = extractCapybaraWidgetConfig(jsText, hint.widgetName);
+			if (extracted) {
+				config = extracted;
+				if (widgetConfigCache.size > 100) widgetConfigCache.clear();
+				widgetConfigCache.set(cacheKey, extracted);
+				break;
 			}
 		}
 	}

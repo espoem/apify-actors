@@ -1,5 +1,10 @@
 import { Effect } from 'effect';
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
+import { fetchCapybaraJobAd } from './capybara.ts';
+
+function resolveFetchUrl(input: Parameters<typeof fetch>[0]): string {
+	return typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+}
 import {
 	assertSafeTargetUrl,
 	buildSearchUrls,
@@ -586,5 +591,147 @@ describe('Jobs.cz Deep-Module Scraper (Effect v4)', () => {
 		const record = composeNormalizedJobRecord(draft, new Date(fixedNow).toISOString());
 		expect(record.updatedAt).toBe(new Date(fixedNow - 86_400_000).toISOString());
 		expect(record.publishedAt).toBe(new Date(fixedNow - 7 * 86_400_000).toISOString());
+	});
+
+	it('preserves compound Jobs.cz categories with commas and IS/IT slashes without fragments', () => {
+		const htmlWithDataLayer = `<html lang="cs"><body>
+			<script>window.dataLayer = [{"brand":"symbity s.r.o. 1703051933","category":"JD\\/IS*IT: Vývoj aplikací a systémů-IS*IT: Konzultace, analýzy a projektové řízení-IS*IT: Správa systémů a HW\\/Programátor"}];</script>
+			<h1>PHP / Fullstack vývojář(ka)</h1>
+			<div data-test="jd-info-item"><span class="accessibility-hidden">Zařazeno</span><p>IS/IT: Vývoj aplikací a systémů, IS/IT: Konzultace, analýzy a projektové řízení, IS/IT: Správa systémů a HW , Programátor</p></div>
+			<div data-test="jd-body-richtext"><p>Vývoj webových aplikací v PHP a TypeScriptu.</p></div>
+		</body></html>`;
+		const fromDataLayer = extractJobDetail(
+			htmlWithDataLayer,
+			'https://www.jobs.cz/rpd/2001549597/',
+		);
+		expect(fromDataLayer.categories).toEqual([
+			'IS/IT: Vývoj aplikací a systémů',
+			'IS/IT: Konzultace, analýzy a projektové řízení',
+			'IS/IT: Správa systémů a HW',
+			'Programátor',
+		]);
+
+		// Without dataLayer, DOM fallback still preserves internal commas
+		const htmlDomOnly = `<html lang="cs"><body>
+			<h1>PHP / Fullstack vývojář(ka)</h1>
+			<div data-test="jd-info-item"><span class="accessibility-hidden">Zařazeno</span><p>IS/IT: Vývoj aplikací a systémů, IS/IT: Konzultace, analýzy a projektové řízení, IS/IT: Správa systémů a HW , Programátor</p></div>
+			<div data-test="jd-body-richtext"><p>Vývoj webových aplikací v PHP a TypeScriptu.</p></div>
+		</body></html>`;
+		const fromDom = extractJobDetail(htmlDomOnly, 'https://www.jobs.cz/rpd/2001549597/');
+		expect(fromDom.categories).toEqual([
+			'IS/IT: Vývoj aplikací a systémů',
+			'IS/IT: Konzultace, analýzy a projektové řízení',
+			'IS/IT: Správa systémů a HW',
+			'Programátor',
+		]);
+	});
+
+	it('parses relative hour/minute expiry countdowns into validThrough while preserving publishedRelativeRaw', () => {
+		const fixedNow = Date.UTC(2026, 11, 2, 18, 0, 0);
+
+		expect(normalizeExpiryDate('Končí za 4 hodiny', fixedNow)).toBe(
+			new Date(fixedNow + 4 * 3_600_000).toISOString(),
+		);
+		expect(normalizeExpiryDate('Ends in 2 hours', fixedNow)).toBe(
+			new Date(fixedNow + 2 * 3_600_000).toISOString(),
+		);
+		expect(normalizeExpiryDate('Končí za 30 minut', fixedNow)).toBe(
+			new Date(fixedNow + 30 * 60_000).toISOString(),
+		);
+
+		const expiringHtml = `<html lang="cs"><body>
+			<h1>Web &amp; Mobile Software Developer</h1>
+			<div data-test="jd-info-item"><span class="accessibility-hidden">Společnost</span><p>TBS s.r.o.</p></div>
+			<div data-test="jd-published">Končí za 4 hodiny</div>
+			<div data-test="jd-body-richtext"><p>Angular and Flutter development in Brno.</p></div>
+		</body></html>`;
+		const draft = extractJobDetail(expiringHtml, 'https://www.jobs.cz/rpd/2001510587/', {
+			nowMs: fixedNow,
+		});
+		const record = composeNormalizedJobRecord(draft, new Date(fixedNow).toISOString());
+		expect(record.publishedAt).toBeNull();
+		expect(record.publishedRelativeRaw).toBe('Končí za 4 hodiny');
+		expect(record.validThrough).toBe(new Date(fixedNow + 4 * 3_600_000).toISOString());
+	});
+
+	it('follows same-boundary *.jobs.cz 302 redirects for Capybara scripts and blocks external redirect hosts', async () => {
+		const limiter = { acquireSlot: () => Effect.succeed(0) };
+		const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+		try {
+			// 1. Allowed 302 redirect from manpower.jobs.cz -> site-assets.jobs.cz
+			fetchSpy.mockImplementation(async (input) => {
+				const url = resolveFetchUrl(input);
+				if (url === 'https://manpower.jobs.cz/assets/js/script.min.js') {
+					return new Response(null, {
+						status: 302,
+						headers: {
+							location: 'https://site-assets.jobs.cz/assets/Manpower/hash/assets/js/script.min.js',
+						},
+					});
+				}
+				if (url === 'https://site-assets.jobs.cz/assets/Manpower/hash/assets/js/script.min.js') {
+					return new Response(
+						'var x = {"widgets":{"main":{"id":"wid-1","apiKey":"key-1","replyPath":"detail/reply"}}};',
+						{ status: 200 },
+					);
+				}
+				if (url === 'https://api.capybara.lmc.cz/api/graphql/widget') {
+					return new Response(
+						JSON.stringify({
+							data: {
+								widget: {
+									jobAd: {
+										id: '2001562683',
+										title: 'Python Backend Developer',
+									},
+								},
+							},
+						}),
+						{ status: 200, headers: { 'content-type': 'application/json' } },
+					);
+				}
+				return new Response(null, { status: 404 });
+			});
+
+			const okResult = await fetchCapybaraJobAd(
+				{
+					host: 'manpower.jobs.cz',
+					jobId: '2001562683',
+					widgetName: 'main',
+					scriptUrls: ['https://manpower.jobs.cz/assets/js/script.min.js'],
+				},
+				limiter,
+			);
+			expect(okResult?.jobAd.title).toBe('Python Backend Developer');
+			expect(okResult?.replyPath).toBe('detail/reply');
+
+			// 2. Blocked 302 redirect to an external host (SSRF protection)
+			fetchSpy.mockReset();
+			fetchSpy.mockImplementation(async (input) => {
+				const url = resolveFetchUrl(input);
+				if (url === 'https://other.jobs.cz/assets/js/script.min.js') {
+					return new Response(null, {
+						status: 302,
+						headers: { location: 'https://evil.example.com/script.min.js' },
+					});
+				}
+				return new Response('should-not-be-fetched', { status: 200 });
+			});
+
+			const blockedResult = await fetchCapybaraJobAd(
+				{
+					host: 'other.jobs.cz',
+					jobId: '2001562684',
+					widgetName: 'main',
+					scriptUrls: ['https://other.jobs.cz/assets/js/script.min.js'],
+				},
+				limiter,
+			);
+			expect(blockedResult).toBeNull();
+			expect(fetchSpy).toHaveBeenCalledTimes(1);
+		} finally {
+			fetchSpy.mockRestore();
+		}
 	});
 });

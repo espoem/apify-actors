@@ -569,7 +569,9 @@ function parseStructuredInfoItems($: cheerio.CheerioAPI): ParsedInfoItems {
 			return;
 		}
 		if (/^(?:zařazeno|zarazeno|zařazení|zarazeni|listed in|obor|field|category)$/.test(label)) {
-			for (const part of value.split(',')) {
+			// Split on " , " (field/profession boundary) or ", " followed by a capitalized category name,
+			// preserving internal commas like "IS/IT: Konzultace, analýzy a projektové řízení".
+			for (const part of value.split(/\s+,\s+|,(?=\s+[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ])/)) {
 				const trimmed = cleanText(part);
 				if (trimmed && trimmed.length <= 80) categories.push(trimmed);
 			}
@@ -632,11 +634,13 @@ function extractDataLayerHints(html: string): {
 	const catMatch = /"category"\s*:\s*"([^"]{2,240})"/.exec(html);
 	const categories: string[] = [];
 	if (catMatch?.[1]) {
-		const unescaped = catMatch[1].replace(/\\\//g, '/').replace(/\*/g, '/');
-		for (const segment of unescaped.split('/')) {
+		// Jobs.cz encodes literal "/" inside names as "*" (e.g. "IS*IT: ...") and separates sections with "\/".
+		// Split sections BEFORE restoring "*" -> "/" so "IS/IT" is never split into "IS" and "IT".
+		const sections = catMatch[1].replace(/\\\//g, '/').split('/');
+		for (const segment of sections) {
 			if (segment === 'JD' || segment === 'FP') continue;
-			for (const sub of segment.split('-')) {
-				const c = cleanText(sub);
+			for (const sub of segment.split(/-(?=[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ])/)) {
+				const c = cleanText(sub.replace(/\*/g, '/'));
 				if (c && c.length <= 80) categories.push(c);
 			}
 		}
@@ -862,13 +866,11 @@ export function extractJobDetail(
 		});
 	}
 
-	// Categories
+	// Categories (prefer structured dataLayer.category when present; fall back to DOM infoItems)
 	const categorySet = new Set<string>();
-	for (const cat of [
-		...infoItems.categories,
-		...jsonLdBundle.breadcrumbs,
-		...dataLayer.categories,
-	]) {
+	const primaryCategories =
+		dataLayer.categories.length > 0 ? dataLayer.categories : infoItems.categories;
+	for (const cat of [...primaryCategories, ...jsonLdBundle.breadcrumbs]) {
 		const clean = cleanText(cat);
 		if (!isIgnoredCategoryName(clean) && clean.length <= 80) {
 			categorySet.add(clean);

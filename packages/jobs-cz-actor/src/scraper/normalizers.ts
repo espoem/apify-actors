@@ -469,6 +469,16 @@ export function normalizeExpiryDate(
 		const days = Number.parseInt(inDaysMatch[1], 10);
 		return new Date(nowMs + days * 86_400_000).toISOString();
 	}
+	const inHoursMatch = /(?:za|in)\s+(\d{1,3})\s+(?:hodin[uy]?|hod\.?|h\b|hours?|hrs?)/.exec(lower);
+	if (inHoursMatch) {
+		const hours = Number.parseInt(inHoursMatch[1], 10);
+		return new Date(nowMs + hours * 3_600_000).toISOString();
+	}
+	const inMinutesMatch = /(?:za|in)\s+(\d{1,4})\s+(?:minut[uy]?|min\.?|minutes?|mins?)/.exec(lower);
+	if (inMinutesMatch) {
+		const minutes = Number.parseInt(inMinutesMatch[1], 10);
+		return new Date(nowMs + minutes * 60_000).toISOString();
+	}
 	return null;
 }
 

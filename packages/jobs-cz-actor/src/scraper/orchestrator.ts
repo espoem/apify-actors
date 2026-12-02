@@ -492,6 +492,10 @@ function runLiveCrawlerEffect(
 								replyPath: capybaraData.replyPath,
 								nowMs,
 							});
+						} else {
+							counters.warnings.push(
+								`Capybara GraphQL enrichment failed for ${effectiveUrl}; falling back to HTML snippet.`,
+							);
 						}
 					}
 
