@@ -339,6 +339,7 @@ function runLiveCrawlerEffect(
 		const meter = yield* ChargeMeter;
 		const limiter = yield* FriendlyRateLimiter;
 		const records: NormalizedJobRecord[] = [];
+		const enqueuedJobIds = new Set<string>();
 		const nowMs = options.nowMs ?? Date.now();
 		const scrapedAt = new Date(nowMs).toISOString();
 		const plan = resolveLanguagePlan(input);
@@ -387,7 +388,6 @@ function runLiveCrawlerEffect(
 						await Effect.runPromise(limiter.acquireSlot(host));
 						request.headers = {
 							...request.headers,
-							'user-agent': FRIENDLY_USER_AGENT,
 							'accept-language':
 								classifyJobsCzUrl(request.url).languageMutation === 'en'
 									? 'en-US,en;q=0.9,cs;q=0.5'
@@ -430,11 +430,17 @@ function runLiveCrawlerEffect(
 						counters.jobsDiscovered += searchData.cards.length;
 						emitProgress(`Discovered ${counters.jobsDiscovered} listings, fetching details`);
 
-						const detailRequests: { url: string; userData: CrawlRequestUserData }[] = [];
+						const detailRequests: {
+							url: string;
+							uniqueKey: string;
+							userData: CrawlRequestUserData;
+						}[] = [];
 						for (const card of searchData.cards) {
 							if (records.length + detailRequests.length >= input.maxItems * 2) break;
-							const alreadySeen = await Effect.runPromise(dedup.hasSeen(card.jobId));
-							if (alreadySeen) {
+							if (
+								enqueuedJobIds.has(card.jobId) ||
+								(await Effect.runPromise(dedup.hasSeen(card.jobId)))
+							) {
 								counters.jobsDeduplicated += 1;
 								continue;
 							}
@@ -447,8 +453,10 @@ function runLiveCrawlerEffect(
 								counters.securityBlockedUrls += 1;
 								continue;
 							}
+							enqueuedJobIds.add(card.jobId);
 							detailRequests.push({
 								url: card.detailUrl,
+								uniqueKey: `detail:${card.jobId}`,
 								userData: { kind: 'detail', cardFallback: card },
 							});
 						}

@@ -221,14 +221,28 @@ const BONUS_OR_REFERRAL_RE =
 	/(?:n[aá]borov[yý]\s*(?:p[rř][ií]sp[eě]vek|bonus)|odm[eě]n[auy]\s*za\s*doporu[cč]en[ií]|doporu[cč]en[ií]|referral(?:\s*bonus)?|sign[\s-]?on(?:\s*bonus)?|signing\s*bonus|\bbonus\b)/i;
 
 const BODY_SALARY_EXCLUSION_RE =
-	/(?:n[aá]borov|za\s*doporu[cč]en|za\s*n[aá]stup|referral|sign[\s-]?on|signing\s*bonus|\bbonus|stravenk|meal\s*voucher|cafeteri|kafeteri|flexipass|benefi|p[rř][ií]sp[eě]vek|penzijn|pension|rozpo[cč]et|budget|kur[sz]|course|ob[eě]d|doprav)/i;
+	/(?:n[aá]borov|za\s*doporu[cč]en|za\s*n[aá]stup|referral|sign[\s-]?on|signing\s*bonus|\bbonus|stravenk|meal\s*(?:voucher|allowance|contribution)|cafeteri|kafeteri|flexipass|benefi|p[rř][ií]sp[eě]vek|penzijn|pension|rozpo[cč]et|budget|kur[sz]|course|ob[eě]d|doprav|smartphone|smart\s*phone|phone|telefon|laptop|notebook|multisport|slev[auy]|discount|every\s+\d+\s+years?|ka[zž]d[yýeé]\s+\d+\s+(?:rok|let))/i;
 
 const BODY_SALARY_CONTEXT_RE =
 	/(?:mzd[ay]|plat(?:ov[aá]\s*t[rř][ií]da)?|n[aá]stupn[ií]|hrub[aá]|salary|wage|compensation|pay\s*range|remuneration)/i;
 
 function looksLikeSalaryText(text: string): boolean {
 	if (BONUS_OR_REFERRAL_RE.test(text)) return false;
-	return /\d/.test(text) && /(?:kč|kc|czk|eur|€|usd|\$|plat|mzda|salary)/i.test(text);
+	return (
+		/\d/.test(text) &&
+		/(?:kč|kc|czk|eur|€|usd|\$|\bplat\b|\bmzd[ay]\b|\bsalary\b|\btis\.\s*kč|\btis\.)/i.test(text)
+	);
+}
+
+function isIgnoredBenefitTag(text: string): boolean {
+	const lower = text.trim().toLowerCase();
+	return (
+		!lower ||
+		/^(?:nové|nove|new|tip|top|hot|urgent|snadná odpověď|snadna odpoved|easy apply|rychlá odpověď|rychla odpoved|odpovídá|odpovida)$/.test(
+			lower,
+		) ||
+		/^(?:aktualizováno|aktualizovano|přidáno|pridano|končí|konci|ends|added|updated)\b/.test(lower)
+	);
 }
 
 function extractSalaryFromBodyText(text: string): string | null {
@@ -856,11 +870,17 @@ export function extractJobDetail(
 			benefitSet.add(clean);
 		}
 	});
-	// Beta jobs.cz renders benefits as .Tag elements
+	// Beta jobs.cz renders benefits as .Tag elements (filter out status/date badges like "Nové")
 	if (benefitSet.size === 0 && isOnJobsCz) {
 		$('.Tag').each((_idx, el) => {
 			const clean = cleanText($(el).text());
-			if (clean && clean.length >= 3 && clean.length <= 80 && !looksLikeSalaryText(clean)) {
+			if (
+				clean &&
+				clean.length >= 3 &&
+				clean.length <= 80 &&
+				!looksLikeSalaryText(clean) &&
+				!isIgnoredBenefitTag(clean)
+			) {
 				benefitSet.add(clean);
 			}
 		});
@@ -885,8 +905,9 @@ export function extractJobDetail(
 		}
 	});
 
-	// Salary
-	const titleSalaryHint = looksLikeSalaryText(title) ? title : null;
+	// Salary (only accept title as salary hint when it actually parses to a numeric salary)
+	const titleSalaryHint =
+		looksLikeSalaryText(title) && normalizeSalary(title).salaryMin !== null ? title : null;
 	const salaryRaw =
 		formatJsonLdSalary(jsonLd?.baseSalary) ||
 		cleanText(
@@ -900,14 +921,14 @@ export function extractJobDetail(
 		extractSalaryFromBodyText(descriptionText) ||
 		null;
 
-	// Work mode & employment types (include benefits & search card tags!)
+	// Work mode & employment types (include full description so bottom "Co nabízíme" is captured)
 	const workModeSignals = [
 		jsonLd?.jobLocationType ?? '',
 		cleanText($('[data-test="jd-work-mode"], .JobDetail__workMode').text()),
 		Array.from(benefitSet).join(' '),
 		(options.cardFallback?.tags ?? []).join(' '),
 		title,
-		descriptionText.slice(0, 1200),
+		descriptionText.slice(0, 6000),
 	].join(' ');
 	const workMode = normalizeWorkMode(workModeSignals);
 
@@ -1143,7 +1164,7 @@ export function extractCapybaraJobDetail(
 	if (!salaryRaw) {
 		salaryRaw =
 			options.cardFallback?.salaryRaw ??
-			(looksLikeSalaryText(title) ? title : null) ??
+			(looksLikeSalaryText(title) && normalizeSalary(title).salaryMin !== null ? title : null) ??
 			extractSalaryFromBodyText(descriptionText);
 	}
 
@@ -1161,7 +1182,7 @@ export function extractCapybaraJobDetail(
 			benefits.join(' '),
 			(options.cardFallback?.tags ?? []).join(' '),
 			title,
-			descriptionText.slice(0, 1200),
+			descriptionText.slice(0, 6000),
 		].join(' '),
 	);
 

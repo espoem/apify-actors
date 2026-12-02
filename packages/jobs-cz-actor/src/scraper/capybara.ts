@@ -263,7 +263,7 @@ export function detectCapybaraMicrosite(
 	$('script[src]').each((_idx, el) => {
 		const src = $(el).attr('src');
 		if (!src) return;
-		if (!/script\.min\.js/i.test(src)) return;
+		if (!/(?:script|react)\.min\.js/i.test(src)) return;
 		try {
 			const resolved = new URL(src, parsed.origin);
 			if (resolved.origin !== parsed.origin) return;
@@ -412,6 +412,27 @@ async function fetchJobsCzScriptSafely(
 	return null;
 }
 
+function extractReactChunkUrls(loaderText: string, loaderUrl: string): readonly string[] {
+	const matches = loaderText.match(/react\.[a-zA-Z0-9_-]+\.react\.min\.js/g);
+	if (!matches || matches.length === 0) return [];
+	const urls: string[] = [];
+	const seen = new Set<string>();
+	for (const chunkName of matches) {
+		const resolved = loaderUrl.replace(/react\.min\.js/i, chunkName);
+		if (resolved !== loaderUrl && !seen.has(resolved)) {
+			seen.add(resolved);
+			urls.push(resolved);
+		}
+	}
+	return urls;
+}
+
+function scoreScriptPriority(url: string): number {
+	if (url.includes('/common/')) return 2;
+	if (/react\.min\.js/i.test(url)) return 1;
+	return 0;
+}
+
 export async function fetchCapybaraJobAd(
 	hint: CapybaraMicrositeHint,
 	limiter: { acquireSlot: (host: string) => Effect.Effect<number> },
@@ -420,14 +441,19 @@ export async function fetchCapybaraJobAd(
 	let config = hint.inlineConfig ?? widgetConfigCache.get(cacheKey) ?? null;
 
 	if (!config) {
-		// Prioritize non-common scripts first (e.g., /assets/js/kdejinde/script.min.js before /assets/js/common/script.min.js)
-		const orderedScripts = hint.scriptUrls.toSorted((a, b) => {
-			const aCommon = a.includes('/common/') ? 1 : 0;
-			const bCommon = b.includes('/common/') ? 1 : 0;
-			return aCommon - bCommon;
-		});
+		// Prioritize non-common script.min.js first, then react.min.js chunk loaders
+		const orderedScripts = hint.scriptUrls.toSorted(
+			(a, b) => scoreScriptPriority(a) - scoreScriptPriority(b),
+		);
 
-		for (const scriptUrl of orderedScripts.slice(0, 4)) {
+		const candidateUrls = orderedScripts.slice(0, 4);
+		const fetched = new Set<string>();
+
+		while (candidateUrls.length > 0 && fetched.size < 8) {
+			const scriptUrl = candidateUrls.shift();
+			if (!scriptUrl || fetched.has(scriptUrl)) continue;
+			fetched.add(scriptUrl);
+
 			const jsText = await fetchJobsCzScriptSafely(scriptUrl, limiter);
 			if (!jsText) continue;
 			const extracted = extractCapybaraWidgetConfig(jsText, hint.widgetName);
@@ -436,6 +462,12 @@ export async function fetchCapybaraJobAd(
 				if (widgetConfigCache.size > 100) widgetConfigCache.clear();
 				widgetConfigCache.set(cacheKey, extracted);
 				break;
+			}
+
+			if (/react\.min\.js/i.test(scriptUrl)) {
+				for (const chunkUrl of extractReactChunkUrls(jsText, scriptUrl)) {
+					if (!fetched.has(chunkUrl)) candidateUrls.push(chunkUrl);
+				}
 			}
 		}
 	}

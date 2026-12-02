@@ -483,16 +483,30 @@ export function normalizeExpiryDate(
 }
 
 export function normalizeWorkMode(text: string): WorkMode {
-	const lower = toAsciiLower(text);
+	const rawLower = toAsciiLower(text);
+
+	// Explicit 100% on-site / no-remote-or-hybrid statements override generic badges
 	if (
-		/\b(?:full[\s-]?remote|100%\s*remote|plne\s*z\s*domova|prace\s*z\s*domova\s*100%|fully\s*remote)\b/.test(
+		/\b100\s*%\s*on[\s-]?site\b/.test(rawLower) ||
+		/(?:remote|prace\s+na\s+dalku)[^.\n]{0,45}(?:neni\s+mozna|not\s+possible)/.test(rawLower)
+	) {
+		return 'on-site';
+	}
+
+	// Strip negated remote phrases (e.g. "No full remote", "full remote nenabízíme") before matching
+	const lower = rawLower
+		.replace(/\b(?:no|not|without|bez)\s+(?:full[\s-]?)?(?:remote|home\s*office)\b/g, ' ')
+		.replace(/\bfull[\s-]?remote\s+(?:nenabizime|not\s+available|not\s+possible)\b/g, ' ');
+
+	if (
+		/\b(?:full[\s-]?remote|100\s*%\s*remote|plne\s*(?:z\s*domova|na\s*dalku)|prace\s*z\s*domova\s*100%|fully\s*remote)\b/.test(
 			lower,
 		)
 	) {
 		return 'remote';
 	}
 	if (
-		/\b(?:hybrid|hybridni|home\s*office|obcasn(?:a|e)\s*prace\s*z\s*domova|occasional\s*work\s*from\s*home|partial\s*remote|castec(?:ny|neho)\s*home\s*office)\b/.test(
+		/\b(?:hybrid|hybridn[ie]|home\s*office|obcasn(?:a|e)\s*prace\s*z\s*domova|occasional\s*work\s*from\s*home|partial\s*remote|castec(?:ny|neho)\s*home\s*office)\b/.test(
 			lower,
 		)
 	) {

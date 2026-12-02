@@ -25,6 +25,7 @@ import {
 	normalizePublishedDate,
 	normalizeSalary,
 	normalizeUpdatedDate,
+	normalizeWorkMode,
 	parseActorInput,
 	parseActorInputEffect,
 	parseRetryAfterMs,
@@ -745,5 +746,50 @@ describe('Jobs.cz Deep-Module Scraper (Effect v4)', () => {
 		} finally {
 			fetchSpy.mockRestore();
 		}
+	});
+
+	it('avoids false salary/benefit matches and handles workMode negations and late-body signals', () => {
+		// 1. "Platform Engineer, K8s" must not match "plat" + "8" as salary, and "Nové" must not be a benefit
+		const kosikHtml = `<html lang="cs"><body>
+			<h1>Platform Engineer, K8s IaC Cloud</h1>
+			<span class="Tag">Nové</span>
+			<div data-test="jd-info-item"><span class="accessibility-hidden">Společnost</span><p>Košík.cz s.r.o.</p></div>
+			<div data-test="jd-body-richtext"><p>Rozvoj Azure Kubernetes Service bez uvedené mzdy.</p></div>
+		</body></html>`;
+		const kosik = composeNormalizedJobRecord(
+			extractJobDetail(kosikHtml, 'https://www.jobs.cz/fp/kosik-cz/2001510446/'),
+			'2026-12-02T18:50:44.000Z',
+		);
+		expect(kosik.salaryRaw).toBeNull();
+		expect(kosik.salaryMin).toBeNull();
+		expect(kosik.benefits).toEqual([]);
+
+		// 2. Smartphone compensation benefit must not be parsed as monthly salary
+		const tmobileHtml = `<html lang="en"><body>
+			<h1>Senior Software Engineer</h1>
+			<div data-test="jd-body-richtext"><p>We offer our people the best: Smartphone: Choose your phone and get a compensation of up to 25,800 CZK every 3 years.</p></div>
+		</body></html>`;
+		const tmobile = composeNormalizedJobRecord(
+			extractJobDetail(tmobileHtml, 'https://www.jobs.cz/rpd/2001566972/'),
+			'2026-12-02T18:50:44.000Z',
+		);
+		expect(tmobile.salaryRaw).toBeNull();
+		expect(tmobile.salaryMin).toBeNull();
+
+		// 3. Work mode negations & Czech forms
+		expect(
+			normalizeWorkMode(
+				'Note: No full remote. Prague & surroundings. Possibility of a hybrid setup.',
+			),
+		).toBe('hybrid');
+		expect(
+			normalizeWorkMode(
+				'Occasional work from home Místo výkonu práce je 100 % onsite v naší kanceláři. Práce na dálku (remote ani hybrid) u této pozice není možná.',
+			),
+		).toBe('on-site');
+		expect(normalizeWorkMode('Místo výkonu práce: Praha 5 – Barrandov, hybridně')).toBe('hybrid');
+		expect(
+			normalizeWorkMode('Nabízíme 100% remote spolupráci – možnost pracovat plně na dálku.'),
+		).toBe('remote');
 	});
 });
