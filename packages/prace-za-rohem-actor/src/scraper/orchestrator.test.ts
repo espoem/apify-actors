@@ -577,4 +577,39 @@ describe('Práce za Rohem orchestrator & SDK barrel', () => {
 		]);
 		expect(hourlyResult.telemetry.filteredOutCount).toBe(2);
 	});
+
+	it('emits a non-breaking warning when sortBy="distance" is used without locations, regions, or startUrls', async () => {
+		const noOriginResult = await runPraceZaRohemScrape(
+			parsePraceZaRohemInput({
+				sortBy: 'distance',
+				includeDetails: false,
+				maxItems: 3,
+			}),
+			{
+				mode: 'fixture',
+				sleepImpl: async () => undefined,
+			},
+		);
+
+		expect(noOriginResult.telemetry.warnings.some((w) => w.includes('sortBy="distance"'))).toBe(
+			true,
+		);
+
+		const withOriginResult = await runPraceZaRohemScrape(
+			parsePraceZaRohemInput({
+				sortBy: 'distance',
+				locations: ['Brno'],
+				includeDetails: false,
+				maxItems: 3,
+			}),
+			{
+				mode: 'fixture',
+				sleepImpl: async () => undefined,
+			},
+		);
+
+		expect(withOriginResult.telemetry.warnings.some((w) => w.includes('sortBy="distance"'))).toBe(
+			false,
+		);
+	});
 });
