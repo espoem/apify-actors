@@ -41,6 +41,12 @@ export {
 } from './errors.ts';
 
 export {
+	DEFAULT_MAX_RESPONSE_BYTES,
+	JOBSCZ_HOST_ALLOWLIST,
+	assertSafeRedirectTarget,
+	assertSafeRedirectTargetEffect,
+	assertSafeResolvedAddress,
+	assertSafeResolvedAddressEffect,
 	assertSafeTargetUrl,
 	assertSafeTargetUrlEffect,
 	escapeCsvCell,
@@ -48,14 +54,21 @@ export {
 	isJobsCzHost,
 	isPrivateOrReservedIp,
 	neutralizeCsvFormula,
+	readResponseTextWithLimit,
+	readResponseTextWithLimitEffect,
 	recordsToCsv,
 	sanitizeExternalUrl,
+	type DnsLookupFn,
+	type DnsResolutionOptions,
+	type HostAllowlist,
+	type ResolvedAddressRecord,
 	type UrlSecurityPolicy,
 } from './security.ts';
 
 export {
 	FRIENDLY_USER_AGENT,
 	FriendlyRateLimiter,
+	MAX_RETRY_AFTER_MS,
 	computeBackoffMs,
 	makeFriendlyRateLimiter,
 	makeFriendlyRateLimiterLayer,

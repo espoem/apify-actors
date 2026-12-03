@@ -1,0 +1,33 @@
+{
+  "name": "@espoem/scraper-core",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./errors": "./src/errors.ts",
+    "./security": "./src/security.ts",
+    "./rateLimiter": "./src/rateLimiter.ts",
+    "./guardrails": "./src/guardrails.ts",
+    "./invariants": "./src/invariants.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "verify:tla": "sh -c 'for f in src/specs/*.tla.ts; do bunx tla-ts -deadlock \"$f\" || exit 1; done && rm -f src/specs/*.tla src/specs/*.cfg'"
+  },
+  "dependencies": {
+    "effect": "4.1.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "typescript": "^7.0.2",
+    "vite-plus": "^1.8.0"
+  }
+}

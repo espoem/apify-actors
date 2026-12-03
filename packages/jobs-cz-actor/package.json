@@ -33,6 +33,7 @@
     "verify:tla": "sh -c 'for f in src/scraper/specs/*.tla.ts; do bunx tla-ts -deadlock \"$f\" || exit 1; done && rm -f src/scraper/specs/*.tla src/scraper/specs/*.cfg'"
   },
   "dependencies": {
+    "@espoem/scraper-core": "workspace:*",
     "apify": "4.0.0-rc.2",
     "cheerio": "1.2.0",
     "crawlee": "4.0.0-rc.3",

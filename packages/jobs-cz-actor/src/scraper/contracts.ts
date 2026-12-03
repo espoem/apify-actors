@@ -1,5 +1,8 @@
 import { Effect, Schema } from 'effect';
+import type { PpeChargeLedger } from '@espoem/scraper-core/guardrails';
 import { InputValidationError } from './errors.ts';
+
+export type { PpeChargeLedger };
 
 export const LanguageMutationSchema = Schema.Literals(['auto', 'cs', 'en']);
 export type LanguageMutation = typeof LanguageMutationSchema.Type;
@@ -161,13 +164,6 @@ export interface NormalizedJobRecord {
 	readonly validThrough: string | null;
 	readonly status: 'active' | 'expired';
 	readonly scrapedAt: string;
-}
-
-export interface PpeChargeLedger {
-	readonly enabled: boolean;
-	readonly limitReached: boolean;
-	readonly events: Readonly<Record<string, number>>;
-	readonly totalEvents: number;
 }
 
 export interface RunTelemetrySummary {

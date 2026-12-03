@@ -17,13 +17,13 @@
     "pack:sdk": "bun --filter @espoem/jobs-cz-actor pack:sdk",
     "preview": "bun --filter @espoem/jobs-cz-workbench preview",
     "clean": "rm -rf packages/*/dist packages/*/dist-sdk packages/*/coverage packages/*/storage apps/*/dist apps/*/coverage coverage storage",
-    "typecheck": "tsc --noEmit -p packages/jobs-cz-actor/tsconfig.json && tsc --noEmit -p apps/workbench/tsconfig.json",
+    "typecheck": "tsc --noEmit -p packages/scraper-core/tsconfig.json && tsc --noEmit -p packages/jobs-cz-actor/tsconfig.json && tsc --noEmit -p apps/workbench/tsconfig.json",
     "lint": "vp check",
     "fmt": "vp fmt",
     "fmt:check": "vp fmt --check",
     "test": "vp test run",
     "test:coverage": "vp test run --coverage",
-    "verify:tla": "bun --filter @espoem/jobs-cz-actor verify:tla",
+    "verify:tla": "bun --filter @espoem/scraper-core verify:tla && bun --filter @espoem/jobs-cz-actor verify:tla",
     "check": "vp check && vp test run && bun run verify:tla"
   },
   "devDependencies": {

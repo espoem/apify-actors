@@ -43,9 +43,22 @@
       "name": "@espoem/jobs-cz-actor",
       "version": "1.0.0",
       "dependencies": {
+        "@espoem/scraper-core": "workspace:*",
         "apify": "4.0.0-rc.2",
         "cheerio": "1.2.0",
         "crawlee": "4.0.0-rc.3",
+        "effect": "4.1.7",
+      },
+      "devDependencies": {
+        "@types/node": "^26.0.0",
+        "typescript": "^7.0.2",
+        "vite-plus": "^1.8.0",
+      },
+    },
+    "packages/scraper-core": {
+      "name": "@espoem/scraper-core",
+      "version": "1.0.0",
+      "dependencies": {
         "effect": "4.1.7",
       },
       "devDependencies": {
@@ -163,6 +176,8 @@
     "@espoem/jobs-cz-actor": ["@espoem/jobs-cz-actor@workspace:packages/jobs-cz-actor"],
 
     "@espoem/jobs-cz-workbench": ["@espoem/jobs-cz-workbench@workspace:apps/workbench"],
+
+    "@espoem/scraper-core": ["@espoem/scraper-core@workspace:packages/scraper-core"],
 
     "@fastify/accept-negotiator": ["@fastify/accept-negotiator@2.1.3", "", {}, "sha512-2TWaq8g+pFyA9qttbRVuYTV+sMmjqvGJo3aFjxatkq4eWE7RhoACHyymaa2ij+sceSAbxrp6+nNLb1obcTj+Qg=="],
 

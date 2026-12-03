@@ -78,10 +78,11 @@ export default defineConfig({
 			provider: 'v8',
 			reporter: ['text', 'json-summary', 'html'],
 			include: [
+				'packages/scraper-core/src/**/*.ts',
 				'packages/jobs-cz-actor/src/scraper/**/*.ts',
 				'apps/workbench/src/workbench/state.ts',
 			],
-			exclude: ['**/*.test.ts'],
+			exclude: ['**/*.test.ts', '**/specs/**'],
 		},
 	},
 });
