@@ -1,6 +1,6 @@
 import { Actor } from 'apify';
 import { Effect } from 'effect';
-import { DEFAULT_ACTOR_INPUT, parseActorInputEffect } from './contracts.ts';
+import { DEFAULT_ACTOR_INPUT, type JobsCzActorInput, parseActorInputEffect } from './contracts.ts';
 import { runJobsCzScrapeEffect } from './orchestrator.ts';
 
 interface PersistedSeenIdsRecord {
@@ -8,12 +8,22 @@ interface PersistedSeenIdsRecord {
 	readonly ids: readonly string[];
 }
 
+export function resolveActorRuntimeInput(
+	input: JobsCzActorInput,
+	isAtHome: boolean,
+): JobsCzActorInput {
+	return isAtHome ? { ...input, enablePayPerEvent: true } : input;
+}
+
 export async function runApifyActor(): Promise<void> {
 	await Actor.init();
 
 	try {
 		const rawInput = (await Actor.getInput<unknown>()) ?? DEFAULT_ACTOR_INPUT;
-		const validatedInput = await Effect.runPromise(parseActorInputEffect(rawInput));
+		const validatedInput = resolveActorRuntimeInput(
+			await Effect.runPromise(parseActorInputEffect(rawInput)),
+			Actor.isAtHome(),
+		);
 
 		let initialSeenJobIds: readonly string[] = [];
 		let dedupStore: Awaited<ReturnType<typeof Actor.openKeyValueStore>> | null = null;

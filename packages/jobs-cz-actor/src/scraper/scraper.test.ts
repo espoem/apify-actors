@@ -1,5 +1,6 @@
 import { Effect } from 'effect';
 import { describe, expect, it, vi } from 'vite-plus/test';
+import { resolveActorRuntimeInput } from './apifyAdapter.ts';
 import { fetchCapybaraJobAd } from './capybara.ts';
 
 function resolveFetchUrl(input: Parameters<typeof fetch>[0]): string {
@@ -813,5 +814,11 @@ describe('Jobs.cz Deep-Module Scraper (Effect v4)', () => {
 		expect(res.telemetry.ppeCharges.limitReached).toBe(true);
 		expect(pushedIds.length).toBeLessThanOrEqual(2);
 		expect(res.records.length).toBe(pushedIds.length);
+	});
+
+	it('forces enablePayPerEvent=true on Apify Cloud while allowing local opt-out', () => {
+		const input = parseActorInput({ searchQueries: ['TypeScript'], enablePayPerEvent: false });
+		expect(resolveActorRuntimeInput(input, true).enablePayPerEvent).toBe(true);
+		expect(resolveActorRuntimeInput(input, false).enablePayPerEvent).toBe(false);
 	});
 });

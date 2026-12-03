@@ -181,12 +181,6 @@
 			"maximum": 10000,
 			"default": 350
 		},
-		"enablePayPerEvent": {
-			"title": "Enable Pay-Per-Event Charging",
-			"type": "boolean",
-			"description": "Record and charge Apify PPE events (job-listing-scraped, external-ats-enriched) honoring user spending caps.",
-			"default": true
-		},
 		"proxyConfiguration": {
 			"title": "Proxy Configuration",
 			"type": "object",

@@ -97,7 +97,7 @@ apify push
 
 The Apify platform automatically reads:
 
-- `packages/jobs-cz-actor/.actor/actor.json` — Actor metadata, Node 26 `Dockerfile`, and schema bindings.
+- `packages/jobs-cz-actor/.actor/actor.json` — Actor metadata, Node 26 `Dockerfile`, memory bounds (`minMemoryMbytes: 256`, `defaultMemoryMbytes: 512`, `maxMemoryMbytes: 1024`), and schema bindings.
 - `packages/jobs-cz-actor/.actor/input_schema.json` — Generates the interactive Apify Console input form.
 - `packages/jobs-cz-actor/.actor/output_schema.json` — Exposes direct Console links to dataset views and `RUN_SUMMARY`.
 - `packages/jobs-cz-actor/.actor/dataset_schema.json` — Defines all 35 `NormalizedJobRecord` fields and the Jobs.cz Overview table view.
@@ -124,7 +124,7 @@ In **Apify Console → Actor → Publication & Monetization → Pay per event**,
 | `job-listing-scraped`   | Charged once per validated, deduplicated `NormalizedJobRecord` pushed to the dataset            | Per 1 job record     |
 | `external-ats-enriched` | Charged when an off-domain branded microsite or external ATS page yields enriched detail fields | Per 1 ATS enrichment |
 
-The Actor automatically reads `ChargeResult.eventChargeLimitReached` from `Actor.charge()` and halts gracefully before exceeding a user's configured maximum spend.
+The Actor automatically reads `ChargeResult.eventChargeLimitReached` from `Actor.charge()` and halts gracefully before exceeding a user's configured maximum spend. When running on Apify Cloud (`Actor.isAtHome()`), `enablePayPerEvent` is always enforced (`true`) regardless of raw input payload overrides, and is omitted from the public Console input form.
 
 ---
 

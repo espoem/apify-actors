@@ -4,6 +4,9 @@
 	"title": "Jobs.cz Scraper (Czech & English)",
 	"description": "Extract normalized job listings, salaries, benefits, geo coordinates, and recruiter contacts from Jobs.cz (Czech and English mutations) with Apify v4, Crawlee v4, Effect v4, friendly rate limiting, and Pay-Per-Event metering.",
 	"version": "1.0",
+	"minMemoryMbytes": 256,
+	"maxMemoryMbytes": 1024,
+	"defaultMemoryMbytes": 512,
 	"meta": {
 		"templateId": "ts-crawlee-cheerio-effect-v4"
 	},
