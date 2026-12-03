@@ -11,7 +11,7 @@ export default defineConfig({
 		sourcemap: true,
 		clean: true,
 		deps: {
-			neverBundle: ['apify', 'crawlee', 'cheerio', 'effect'],
+			neverBundle: ['apify', 'cheerio', 'effect'],
 		},
 	},
 });

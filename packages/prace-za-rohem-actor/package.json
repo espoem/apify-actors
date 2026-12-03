@@ -34,7 +34,6 @@
     "@espoem/scraper-core": "workspace:*",
     "apify": "4.0.0-rc.2",
     "cheerio": "1.2.0",
-    "crawlee": "4.0.0-rc.3",
     "effect": "4.1.7"
   },
   "devDependencies": {

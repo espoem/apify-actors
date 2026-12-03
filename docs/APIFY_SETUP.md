@@ -101,8 +101,8 @@ Create `storage/key_value_stores/default/INPUT.json`:
 	"includeCompanyInfo": false,
 	"includeEmployerRating": false,
 	"maxItems": 50,
-	"maxConcurrency": 6,
-	"requestDelayMs": 350
+	"maxConcurrency": 4,
+	"requestDelayMs": 500
 }
 ```
 
@@ -148,14 +148,14 @@ Each actor package ships its own `.actor/` manifest bundle (`actor.json`, `input
 Both Jobs.cz and Práce za Rohem serve Czech audiences and enforce polite rate thresholds:
 
 - **Recommended Proxy Group**: Apify Residential or Czech Datacenter proxies (`countryCode: "CZ"`) when scaling beyond 200 listings per run.
-- **Friendly Defaults**: `requestDelayMs: 350` with randomized jitter (`maxConcurrency: 8` on Jobs.cz, `6` on Práce za Rohem), plus `500ms` minimum spacing for external ARES and Atmoskop enrichments (`PZR_ENRICHMENT_MIN_DELAY_MS`).
+- **Friendly Defaults**: `requestDelayMs: 350` and `maxConcurrency: 8` on Jobs.cz; `requestDelayMs: 500` and `maxConcurrency: 4` on Práce za Rohem, with randomized jitter and `500ms` minimum spacing for external ARES and Atmoskop enrichments (`PZR_ENRICHMENT_MIN_DELAY_MS`).
 - Never increase `maxConcurrency` above `10` without dedicated proxy pools, and never bypass `FriendlyRateLimiter`.
 
 ---
 
 ## 5. Pay-Per-Event (PPE) Monetization Setup
 
-Register the exact event names in **Apify Console -> Actor -> Publication & Monetization -> Pay per event**. When running on Apify Cloud (`Actor.isAtHome()`), `enablePayPerEvent` is forced `true` and omitted from the public Console input form. Both actors halt gracefully as soon as `Actor.charge()` reports `eventChargeLimitReached: true`.
+Register the exact event names in **Apify Console -> Actor -> Publication & Monetization -> Pay per event**. When running on Apify Cloud (`Actor.isAtHome()`), `enablePayPerEvent` is forced `true` on both actors (`enablePayPerEvent` is omitted from Jobs.cz `input_schema.json`, and exposed for local runs on Práce za Rohem while `Actor.isAtHome()` overrides it to `true`). Both actors halt gracefully as soon as `Actor.charge()` reports `eventChargeLimitReached: true`.
 
 ### Jobs.cz Actor Events (`packages/jobs-cz-actor/src/scraper/guardrails.ts`)
 
@@ -180,5 +180,5 @@ Register the exact event names in **Apify Console -> Actor -> Publication & Mone
 To run a daily delta monitor without duplicates on either actor:
 
 1. Create an **Apify Schedule** (e.g., `0 7 * * *` Europe/Prague).
-2. Set `publishedWithinDays: 2`, `sortBy: "date"` (Jobs.cz) or `sortBy: "time"` (Práce za Rohem), `deduplicateAcrossRuns: true`, and a dedicated `deduplicationStoreName` (`jobs-cz-seen-ids` or `prace-za-rohem-seen-ids`).
+2. Set `publishedWithinDays: 2`, `sortBy: "date"` (Jobs.cz) or `sortBy: "time"` (Práce za Rohem), `deduplicateAcrossRuns: true`, and a dedicated `deduplicationStoreName` (`jobs-cz-seen-ids` or `prace-za-rohem-seen-jobs`).
 3. Connect an Apify Webhook on `ACTOR.RUN.SUCCEEDED` to ingest newly pushed dataset items into your warehouse or ATS.

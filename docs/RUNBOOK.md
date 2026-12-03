@@ -53,8 +53,8 @@ Inspect `RUN_SUMMARY` in the run's default Key-Value Store after every scheduled
 
 **Symptoms**: Scheduled incremental runs skip expected listings after a test backfill, or `deduplicationStoreName` grows very large.
 
-1. Open Apify Console -> Storage -> Key-Value Stores -> select your `deduplicationStoreName` (`jobs-cz-seen-ids` or `prace-za-rohem-seen-ids`).
-2. Inspect the `SEEN_JOB_IDS` JSON record (stored as `{ updatedAt, ids: Record<string, string> }`).
+1. Open Apify Console -> Storage -> Key-Value Stores -> select your `deduplicationStoreName` (`jobs-cz-seen-ids` or `prace-za-rohem-seen-jobs`).
+2. Inspect the `SEEN_JOB_IDS` JSON record (stored as `{ updatedAt: string, ids: readonly string[] }`).
 3. To re-scrape recent listings, prune entries older than 90 days or delete the `SEEN_JOB_IDS` key before triggering a clean run.
 4. Note: Crawlee v4 no longer auto-empties named Request Queues between runs—always use unique or default ephemeral run queues unless intentionally resuming a crashed run.
 

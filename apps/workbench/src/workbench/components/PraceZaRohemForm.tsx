@@ -552,7 +552,8 @@ export function PraceZaRohemForm(props: PraceZaRohemFormProps) {
 								</span>
 							</span>
 							<span class="block text-[11px]" style={LABEL_STYLE}>
-								Enriches IČO, DIČ, and NACE via Czech ARES registry (billable PPE event).
+								Enriches IČO, legal form, address, and CZ-NACE via Czech ARES registry (billable PPE
+								event).
 							</span>
 						</span>
 					</label>
