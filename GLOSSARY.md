@@ -1,8 +1,26 @@
-# Jobs.cz Scraper
+# Czech Job-Board Scrapers
 
-Domain terminology for extracting, normalizing, and delivering Czech and English job listings from Jobs.cz.
+Domain terminology for extracting, normalizing, enriching, and delivering Czech (and bilingual Jobs.cz) job listings across Apify Actors in this repository.
 
-## Language
+## Shared Concepts
+
+**Contact Extraction Opt-In (`extractContacts`)**:
+The explicit caller opt-in (disabled by default) required before recruiter personal data (names, email addresses, or phone numbers) may appear in normalized job records.
+_Avoid_: PII mode, includeRecruiterContacts, recruiter flag
+
+**External Enrichment**:
+An optional, separately billed lookup against an external registry or review source (such as ARES company metadata or detailed Atmoskop employer ratings) that supplements a listing's native payload.
+_Avoid_: Extra scrape, third-party hook
+
+**Pagination Offset Ceiling**:
+The maximum zero-based result offset a target search endpoint accepts before rejecting requests (5,000 on Práce za Rohem, capping single unpartitioned queries at 5,050 listings).
+_Avoid_: Page limit, API bug
+
+**Region Partitioning (`partitionByRegion`)**:
+The opt-in strategy of splitting an unpartitioned nationwide query across Czech administrative regions (kraje) when total matching listings exceed a source's pagination offset ceiling.
+_Avoid_: Auto-sharding, crawl fan-out
+
+## Jobs.cz Language & Extraction
 
 **Language Mutation (`languageMutation`)**:
 The Jobs.cz URL locale variant (`cs` for `/prace/` or `en` for `/en/jobs/`) that served the listing, independent of the language in which the job description itself is written.
