@@ -883,4 +883,150 @@ describe('Jobs.cz Deep-Module Scraper (Effect v4)', () => {
 		expect(resolveActorRuntimeInput(input, true).enablePayPerEvent).toBe(true);
 		expect(resolveActorRuntimeInput(input, false).enablePayPerEvent).toBe(false);
 	});
+
+	it('isolates startUrls-only runs without synthesizing site-wide fallback URLs or language fallback', async () => {
+		const plzenUrl = 'https://www.jobs.cz/prace/plzen/';
+		const input = parseActorInput({
+			startUrls: [plzenUrl],
+			searchQueries: [],
+			locations: [],
+			categories: [],
+			employer: '',
+			fallbackToAlternateLanguage: true,
+		});
+
+		const primary = buildSearchUrls(input);
+		expect(primary).toHaveLength(1);
+		expect(primary[0].url).toBe(plzenUrl);
+
+		// languageOverride must return [] instead of synthesizing /prace/?sort=date or /en/?sort=date
+		expect(buildSearchUrls(input, 'en')).toEqual([]);
+		expect(buildSearchUrls(input, 'cs')).toEqual([]);
+
+		// Even if all startUrls are external, never synthesize a nationwide Jobs.cz crawl
+		const externalOnly = parseActorInput({
+			startUrls: ['https://evil.example.org/jobs'],
+			searchQueries: [],
+			locations: [],
+		});
+		expect(buildSearchUrls(externalOnly)).toEqual([]);
+		expect(buildSearchUrls(externalOnly, 'en')).toEqual([]);
+
+		// Orchestrator must keep compiledUrls scoped to startUrls and skip alternate-language fallback
+		const run = await runJobsCzScrape(
+			{
+				startUrls: [plzenUrl],
+				searchQueries: [],
+				locations: [],
+				fallbackToAlternateLanguage: true,
+				maxItems: 20,
+			},
+			{ mode: 'fixture' },
+		);
+		expect(run.compiledUrls).toEqual([plzenUrl]);
+		expect(run.telemetry.fallbackLanguageTriggered).toBe(false);
+	});
+
+	it('falls back to Next.js App Router self.__next_f RSC flight payloads on beta.jobs.cz when DOM cards are absent', () => {
+		const payloadObj = {
+			totalItems: 16362,
+			currentPageItems: [
+				{
+					metadata: {
+						advertId: 'c2051bdb-f01f-468f-89f2-ff61e456df0c',
+						publishedAt: '2026-12-03T14:56:57+01:00',
+					},
+					advert: {
+						title: 'Brigáda: Doručovatel/ka pošty, Šťáhlavy',
+						language: 'cs',
+						workLocation: {
+							places: [{ label: 'Šťáhlavy', city: 'Šťáhlavy' }],
+							type: 'ON_SITE',
+						},
+						salary: { min: 151, max: 151, currency: 'CZK', period: 'HOUR' },
+					},
+					company: { publicName: 'Česká pošta, s.p.' },
+					extended: { careerPage: { url: 'https://tvojebudoucnost.jobs.cz/pd/2001568783' } },
+					deprecated: { recruitmentId: 2001568783 },
+				},
+				{
+					metadata: {
+						advertId: 'a1111111-2222-4333-8444-555555555555',
+						publishedAt: '2026-12-02T10:00:00+01:00',
+					},
+					advert: {
+						title: 'Senior TypeScript Engineer',
+						language: 'en',
+						workLocation: {
+							places: [{ label: 'Praha' }],
+							type: 'REMOTE',
+						},
+						salary: { min: 110000, max: 145000, currency: 'CZK', period: 'MONTH' },
+					},
+					company: { publicName: 'Grafton Tech' },
+					extended: { careerPage: { url: 'https://grafton.jobs.cz/pd/2001568717' } },
+					deprecated: {},
+				},
+				{
+					metadata: {
+						advertId: 'b2222222-3333-4444-8555-666666666666',
+						publishedAt: '2026-12-01T08:30:00+01:00',
+					},
+					advert: {
+						title: 'Product Designer',
+						language: 'cs',
+						workLocation: {
+							places: [{ city: 'Brno' }],
+							type: 'HYBRID',
+						},
+					},
+					company: { publicName: 'Beta Studio' },
+				},
+			],
+		};
+
+		const serialized = `1a:["$", "$L2", null, ${JSON.stringify(payloadObj)}]\n`;
+		const splitAt = Math.floor(serialized.length / 2);
+		const chunk1 = JSON.stringify(serialized.slice(0, splitAt));
+		const chunk2 = JSON.stringify(serialized.slice(splitAt));
+
+		const betaHtml = `<html lang="cs"><body>
+			<div class="Skeleton"></div>
+			<script>self.__next_f.push([1,"malformed-non-job-chunk"])</script>
+			<script>self.__next_f.push([1,${chunk1}])</script>
+			<script>self.__next_f.push([1,${chunk2}])</script>
+		</body></html>`;
+
+		const extracted = extractSearchPage(betaHtml, 'https://beta.jobs.cz/prace/?sort=date');
+		expect(extracted.totalCountHint).toBe(16362);
+		expect(extracted.cards).toHaveLength(3);
+
+		// 1. deprecated.recruitmentId -> canonical /rpd/<id>/ URL
+		expect(extracted.cards[0].jobId).toBe('2001568783');
+		expect(extracted.cards[0].detailUrl).toBe('https://www.jobs.cz/rpd/2001568783/');
+		expect(extracted.cards[0].title).toBe('Brigáda: Doručovatel/ka pošty, Šťáhlavy');
+		expect(extracted.cards[0].company).toBe('Česká pošta, s.p.');
+		expect(extracted.cards[0].location).toBe('Šťáhlavy');
+		expect(extracted.cards[0].salaryRaw).toBe('151 CZK / hour');
+		expect(extracted.cards[0].publishedRelativeRaw).toBe('2026-12-03T14:56:57+01:00');
+		expect(normalizeSalary(extracted.cards[0].salaryRaw).salaryMin).toBe(151);
+		expect(normalizeSalary(extracted.cards[0].salaryRaw).salaryPeriod).toBe('hour');
+
+		// 2. Fallback to extended.careerPage.url when recruitmentId is absent
+		expect(extracted.cards[1].jobId).toBe('a1111111-2222-4333-8444-555555555555');
+		expect(extracted.cards[1].detailUrl).toBe('https://grafton.jobs.cz/pd/2001568717');
+		expect(extracted.cards[1].languageMutation).toBe('en');
+		expect(extracted.cards[1].salaryRaw).toBe('110000 – 145000 CZK / month');
+		expect(extracted.cards[1].tags).toContain('Remote');
+		expect(normalizeSalary(extracted.cards[1].salaryRaw).salaryMin).toBe(110000);
+		expect(normalizeSalary(extracted.cards[1].salaryRaw).salaryMax).toBe(145000);
+
+		// 3. Fallback to https://beta.jobs.cz/nabidka/<advertId>/ when both recruitmentId & careerPage are absent
+		expect(extracted.cards[2].jobId).toBe('b2222222-3333-4444-8555-666666666666');
+		expect(extracted.cards[2].detailUrl).toBe(
+			'https://beta.jobs.cz/nabidka/b2222222-3333-4444-8555-666666666666/',
+		);
+		expect(extracted.cards[2].location).toBe('Brno');
+		expect(extracted.cards[2].tags).toContain('Hybrid');
+	});
 });

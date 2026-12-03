@@ -92,6 +92,16 @@ interface MutableTelemetryCounters {
 	warnings: string[];
 }
 
+function isStartUrlsOnlyInput(input: JobsCzActorInput): boolean {
+	return (
+		input.startUrls.length > 0 &&
+		input.searchQueries.length === 0 &&
+		input.locations.length === 0 &&
+		input.categories.length === 0 &&
+		input.employer.length === 0
+	);
+}
+
 function classifyFilterReason(reason: string | undefined): string {
 	if (!reason) return 'other';
 	if (reason.includes('window')) return 'outsideDateWindow';
@@ -292,6 +302,7 @@ function runFixturePipelineEffect(
 		yield* processLanguage(plan.primary);
 
 		if (
+			!isStartUrlsOnlyInput(input) &&
 			canTriggerLanguageFallback(
 				plan.allowFallback,
 				records.length,
@@ -665,19 +676,24 @@ function runLiveCrawlerEffect(
 
 		const limitReached = yield* meter.isLimitReached();
 		if (
+			!isStartUrlsOnlyInput(input) &&
 			canTriggerLanguageFallback(plan.allowFallback, records.length, input.maxItems, limitReached)
 		) {
-			counters.fallbackLanguageTriggered = true;
 			const alternateTargets = buildSearchUrls(input, plan.alternate);
-			yield* Effect.tryPromise({
-				try: () => runPhase(alternateTargets),
-				catch: (cause) =>
-					new CrawlExecutionError({
-						message:
-							cause instanceof Error ? cause.message : 'Alternate language fallback crawl failed.',
-						cause,
-					}),
-			});
+			if (alternateTargets.length > 0) {
+				counters.fallbackLanguageTriggered = true;
+				yield* Effect.tryPromise({
+					try: () => runPhase(alternateTargets),
+					catch: (cause) =>
+						new CrawlExecutionError({
+							message:
+								cause instanceof Error
+									? cause.message
+									: 'Alternate language fallback crawl failed.',
+							cause,
+						}),
+				});
+			}
 		}
 
 		return records;

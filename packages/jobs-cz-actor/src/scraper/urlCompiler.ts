@@ -291,6 +291,12 @@ export function buildSearchUrls(
 		results.push(target);
 	};
 
+	const hasStructuredFilters =
+		input.searchQueries.length > 0 ||
+		input.locations.length > 0 ||
+		input.categories.length > 0 ||
+		input.employer.length > 0;
+
 	if (!languageOverride) {
 		for (const rawUrl of input.startUrls) {
 			const classified = classifyJobsCzUrl(rawUrl);
@@ -304,6 +310,11 @@ export function buildSearchUrls(
 		}
 	}
 
+	// Never synthesize a site-wide fallback URL when the user supplied explicit startUrls with no structured filters
+	if (!hasStructuredFilters && input.startUrls.length > 0) {
+		return results;
+	}
+
 	const queries: readonly (string | undefined)[] =
 		input.searchQueries.length > 0 ? input.searchQueries : [undefined];
 	const locations: readonly (string | undefined)[] =
@@ -311,13 +322,7 @@ export function buildSearchUrls(
 	const categories: readonly (string | undefined)[] =
 		input.categories.length > 0 ? input.categories : [undefined];
 
-	if (
-		input.searchQueries.length > 0 ||
-		input.locations.length > 0 ||
-		input.categories.length > 0 ||
-		input.employer.length > 0 ||
-		results.length === 0
-	) {
+	if (hasStructuredFilters || results.length === 0) {
 		for (const query of queries) {
 			for (const location of locations) {
 				for (const category of categories) {
