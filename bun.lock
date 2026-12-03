@@ -55,6 +55,22 @@
         "vite-plus": "^1.8.0",
       },
     },
+    "packages/prace-za-rohem-actor": {
+      "name": "@espoem/prace-za-rohem-actor",
+      "version": "1.0.0",
+      "dependencies": {
+        "@espoem/scraper-core": "workspace:*",
+        "apify": "4.0.0-rc.2",
+        "cheerio": "1.2.0",
+        "crawlee": "4.0.0-rc.3",
+        "effect": "4.1.7",
+      },
+      "devDependencies": {
+        "@types/node": "^26.0.0",
+        "typescript": "^7.0.2",
+        "vite-plus": "^1.8.0",
+      },
+    },
     "packages/scraper-core": {
       "name": "@espoem/scraper-core",
       "version": "1.0.0",
@@ -176,6 +192,8 @@
     "@espoem/jobs-cz-actor": ["@espoem/jobs-cz-actor@workspace:packages/jobs-cz-actor"],
 
     "@espoem/jobs-cz-workbench": ["@espoem/jobs-cz-workbench@workspace:apps/workbench"],
+
+    "@espoem/prace-za-rohem-actor": ["@espoem/prace-za-rohem-actor@workspace:packages/prace-za-rohem-actor"],
 
     "@espoem/scraper-core": ["@espoem/scraper-core@workspace:packages/scraper-core"],
 

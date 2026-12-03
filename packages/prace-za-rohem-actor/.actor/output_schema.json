@@ -1,0 +1,26 @@
+{
+	"actorOutputSchemaVersion": 1,
+	"title": "Práce za Rohem Scraper Output",
+	"description": "Direct links to the scraped Práce za Rohem dataset views and the structured run telemetry summary.",
+	"type": "object",
+	"properties": {
+		"overview": {
+			"type": "string",
+			"title": "Práce za Rohem Overview",
+			"description": "Tabular overview of extracted job listings with title, company, agency flag, location, distance, salary, and native Atmoskop score.",
+			"template": "{{links.apiDefaultDatasetUrl}}/items?view=overview"
+		},
+		"allListings": {
+			"type": "string",
+			"title": "All Job Listings (Full JSON)",
+			"description": "Complete normalized job records including plain-text descriptions, job properties, GPS coordinates, native Atmoskop summary, and opt-in contacts.",
+			"template": "{{links.apiDefaultDatasetUrl}}/items"
+		},
+		"runSummary": {
+			"type": "string",
+			"title": "Run Summary",
+			"description": "Structured crawl telemetry, pagination ceiling hits, region partition counts, deduplication counts, warnings, and Pay-Per-Event totals.",
+			"template": "{{links.apiDefaultKeyValueStoreUrl}}/records/RUN_SUMMARY"
+		}
+	}
+}

@@ -1,0 +1,98 @@
+{
+	"actorSpecification": 1,
+	"fields": {
+		"$schema": "http://json-schema.org/draft-07/schema#",
+		"type": "object",
+		"properties": {
+			"jobId": { "type": "string", "title": "Job ID" },
+			"url": { "type": "string", "title": "Listing URL" },
+			"canonicalUrl": { "type": "string", "title": "Canonical URL" },
+			"title": { "type": "string", "title": "Job Title" },
+			"company": { "type": "string", "title": "Company" },
+			"companyUrl": { "type": ["string", "null"], "title": "Company URL" },
+			"isAgency": { "type": "boolean", "title": "Staffing Agency" },
+			"logoUrl": { "type": ["string", "null"], "title": "Logo URL" },
+			"location": { "type": "string", "title": "Location" },
+			"locationDetail": { "type": ["string", "null"], "title": "Location Detail" },
+			"latitude": { "type": ["number", "null"], "title": "Latitude" },
+			"longitude": { "type": ["number", "null"], "title": "Longitude" },
+			"distanceKm": { "type": ["number", "null"], "title": "Distance (km)" },
+			"distanceLabel": { "type": ["string", "null"], "title": "Distance Label" },
+			"salaryRaw": { "type": ["string", "null"], "title": "Raw Salary" },
+			"salaryMin": { "type": ["number", "null"], "title": "Salary Min" },
+			"salaryMax": { "type": ["number", "null"], "title": "Salary Max" },
+			"salaryCurrency": { "type": ["string", "null"], "title": "Currency" },
+			"salaryPeriod": { "type": ["string", "null"], "title": "Period" },
+			"employmentTypes": {
+				"type": "array",
+				"items": { "type": "string" },
+				"title": "Employment Types"
+			},
+			"requiredEducation": { "type": ["string", "null"], "title": "Required Education" },
+			"descriptionText": { "type": "string", "title": "Description (Plain Text)" },
+			"descriptionShort": { "type": ["string", "null"], "title": "Short Description" },
+			"jobProperties": { "type": "object", "title": "Job Properties" },
+			"atmoskop": { "type": ["object", "null"], "title": "Atmoskop Summary" },
+			"contactName": { "type": ["string", "null"], "title": "Contact Name" },
+			"contactEmails": {
+				"type": "array",
+				"items": { "type": "string" },
+				"title": "Contact Emails"
+			},
+			"contactPhones": {
+				"type": "array",
+				"items": { "type": "string" },
+				"title": "Contact Phones"
+			},
+			"cvRequired": { "type": ["boolean", "null"], "title": "CV Required" },
+			"replyMethod": { "type": ["string", "null"], "title": "Reply Method" },
+			"topped": { "type": "boolean", "title": "Topped" },
+			"valid": { "type": "boolean", "title": "Valid" },
+			"publishedAt": { "type": ["string", "null"], "title": "Published At" },
+			"validThrough": { "type": ["string", "null"], "title": "Valid Through" },
+			"ageGroupLabel": { "type": ["string", "null"], "title": "Age Label" },
+			"expirationLabel": { "type": ["string", "null"], "title": "Expiration Label" },
+			"scrapedAt": { "type": "string", "title": "Scraped At" },
+			"sourceQuery": { "type": ["string", "null"], "title": "Source Query" },
+			"sourceRegion": { "type": ["string", "null"], "title": "Source Region" }
+		}
+	},
+	"views": {
+		"overview": {
+			"title": "Práce za Rohem Overview",
+			"transformation": {
+				"fields": [
+					"jobId",
+					"title",
+					"company",
+					"isAgency",
+					"location",
+					"distanceKm",
+					"salaryMin",
+					"salaryMax",
+					"salaryCurrency",
+					"salaryPeriod",
+					"publishedAt",
+					"canonicalUrl"
+				]
+			},
+			"display": {
+				"component": "table",
+				"properties": {
+					"jobId": { "label": "Job ID", "format": "text" },
+					"title": { "label": "Title", "format": "text" },
+					"company": { "label": "Company", "format": "text" },
+					"isAgency": { "label": "Agency", "format": "boolean" },
+					"location": { "label": "Location", "format": "text" },
+					"distanceKm": { "label": "Distance (km)", "format": "number" },
+					"salaryMin": { "label": "Min Salary", "format": "number" },
+					"salaryMax": { "label": "Max Salary", "format": "number" },
+					"salaryCurrency": { "label": "Currency", "format": "text" },
+					"salaryPeriod": { "label": "Period", "format": "text" },
+					"publishedAt": { "label": "Published", "format": "date" },
+					"canonicalUrl": { "label": "URL", "format": "link" }
+				}
+			}
+		}
+	}
+}

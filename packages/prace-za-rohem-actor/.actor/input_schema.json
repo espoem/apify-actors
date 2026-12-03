@@ -1,0 +1,202 @@
+{
+	"title": "Práce za Rohem Scraper Input",
+	"description": "Configure structured Práce za Rohem geo-radius search filters, Czech codebooks, direct start URLs, opt-in GDPR contact extraction, region partitioning, and Pay-Per-Event guardrails.",
+	"type": "object",
+	"schemaVersion": 1,
+	"properties": {
+		"startUrls": {
+			"title": "Direct Start URLs",
+			"type": "array",
+			"description": "Optional direct https://www.pracezarohem.cz search (/nabidky/...), API (/backend-api/web/search/for_web), or job detail (/dl/jd/<id>) URLs.",
+			"editor": "requestListSources",
+			"default": []
+		},
+		"searchQueries": {
+			"title": "Search Keywords",
+			"type": "array",
+			"description": "Job titles or Czech keywords to search on Práce za Rohem (e.g., skladník, řidič, operátor výroby).",
+			"editor": "stringList",
+			"default": []
+		},
+		"locations": {
+			"title": "Locations (Cities or Municipalities)",
+			"type": "array",
+			"description": "Czech cities or municipalities to search around (e.g., Praha, Brno, Plzeň, Ostrava).",
+			"editor": "stringList",
+			"default": []
+		},
+		"regions": {
+			"title": "Czech Regions (Kraje)",
+			"type": "array",
+			"description": "Optional list of Czech administrative region names or slugs (e.g., hlavni-mesto-praha, jihomoravsky-kraj).",
+			"editor": "stringList",
+			"default": []
+		},
+		"radiusKm": {
+			"title": "Commute Radius (km)",
+			"type": "integer",
+			"description": "Search radius around each selected location or region in kilometers (1 to 100).",
+			"minimum": 1,
+			"maximum": 100,
+			"default": 20
+		},
+		"employmentTypes": {
+			"title": "Employment Types",
+			"type": "array",
+			"description": "Native Práce za Rohem employment type codebook: full-time (Plný úvazek / 201300001), part-time (Částečný úvazek / 201300002), temporary (Brigáda / 201300004).",
+			"editor": "stringList",
+			"default": []
+		},
+		"educationLevel": {
+			"title": "Minimum Education Level",
+			"type": "string",
+			"description": "Native Práce za Rohem education codebook.",
+			"editor": "select",
+			"enum": ["any", "elementary", "apprenticeship", "secondary", "university"],
+			"enumTitles": [
+				"Libovolné (Any / 203400008)",
+				"Základní (Elementary / 203400001)",
+				"Výuční list (Apprenticeship / 203400002)",
+				"Středoškolské s maturitou (Secondary / 203400003)",
+				"Vysokoškolské (University / 203400005)"
+			],
+			"default": "any"
+		},
+		"salaryMin": {
+			"title": "Minimum Salary (CZK)",
+			"type": "integer",
+			"description": "Optional minimum salary threshold in CZK (interpreted according to salaryPeriod).",
+			"minimum": 0,
+			"maximum": 10000000
+		},
+		"salaryPeriod": {
+			"title": "Salary Period",
+			"type": "string",
+			"description": "Salary period for salaryMin: month (Měsíčně / 209800002) or hour (Za hodinu / 209800004).",
+			"editor": "select",
+			"enum": ["month", "hour"],
+			"enumTitles": ["Měsíčně (Monthly / 209800002)", "Za hodinu (Hourly / 209800004)"],
+			"default": "month"
+		},
+		"sortBy": {
+			"title": "Sort Order",
+			"type": "string",
+			"description": "API-level sort order: time (newest first) or distance (nearest first).",
+			"editor": "select",
+			"enum": ["time", "distance"],
+			"enumTitles": ["Newest First (time)", "Nearest First (distance)"],
+			"default": "time"
+		},
+		"publishedWithinDays": {
+			"title": "Published Within (Days)",
+			"type": "integer",
+			"description": "Client-side freshness filter: keep only listings published within the last N days (0 disables).",
+			"minimum": 0,
+			"maximum": 365,
+			"default": 0
+		},
+		"onlyDirectEmployers": {
+			"title": "Only Direct Employers",
+			"type": "boolean",
+			"description": "Client-side filter that excludes staffing agencies (personal-agency: true).",
+			"default": false
+		},
+		"excludeKeywords": {
+			"title": "Exclude Keywords",
+			"type": "array",
+			"description": "Client-side case-insensitive keywords to exclude when matched in title, company, location, or description.",
+			"editor": "stringList",
+			"default": []
+		},
+		"includeDetails": {
+			"title": "Fetch Full Advert Details",
+			"type": "boolean",
+			"description": "Fetch /backend-api/web/adverts/<id> for full plain-text description and structured job properties. Automatically forced to true when extractContacts is enabled.",
+			"default": true
+		},
+		"extractContacts": {
+			"title": "Extract Recruiter Contacts (GDPR Opt-In)",
+			"type": "boolean",
+			"description": "GDPR COMPLIANCE NOTICE: Disabled by default. When false, zero recruiter personal data (recruiter.name, recruiter.email, recruiter.phone, recruiter.initials, or emails/phones embedded in descriptions) is emitted. Only enable if you have a valid legal basis under GDPR (EU 2016/679) and Czech Act No. 110/2019 Coll. Enabling this automatically enables includeDetails.",
+			"default": false
+		},
+		"includeCompanyInfo": {
+			"title": "Include ARES Company Info (External Enrichment)",
+			"type": "boolean",
+			"description": "Opt-in External Enrichment (billed separately as Pay-Per-Event 'company-info'): enriches employer IČO, legal form, and NACE from ARES.",
+			"default": false
+		},
+		"includeEmployerRating": {
+			"title": "Include Detailed Atmoskop Employer Rating (External Enrichment)",
+			"type": "boolean",
+			"description": "Opt-in External Enrichment (billed separately as Pay-Per-Event 'employer-rating'): fetches extended Atmoskop review metrics beyond the free native summary.",
+			"default": false
+		},
+		"partitionByRegion": {
+			"title": "Partition Nationwide Query Across 14 Czech Regions",
+			"type": "boolean",
+			"description": "Opt-in Region Partitioning across all 14 Czech kraje to overcome Práce za Rohem's hard start <= 5000 Pagination Offset Ceiling (5,050 items per query).",
+			"default": false
+		},
+		"maxItems": {
+			"title": "Maximum Job Listings",
+			"type": "integer",
+			"description": "Upper limit on extracted job listings for this run.",
+			"minimum": 1,
+			"maximum": 50000,
+			"default": 100
+		},
+		"pageLimit": {
+			"title": "Page Size (Items per API Request)",
+			"type": "integer",
+			"description": "Number of listings requested per search API call (1 to 50).",
+			"minimum": 1,
+			"maximum": 50,
+			"default": 50
+		},
+		"deduplicateAcrossRuns": {
+			"title": "Deduplicate Across Runs",
+			"type": "boolean",
+			"description": "Persist seen job IDs in a named Apify Key-Value Store and skip already-processed listings on subsequent runs.",
+			"default": false
+		},
+		"deduplicationStoreName": {
+			"title": "Deduplication Key-Value Store Name",
+			"type": "string",
+			"description": "Name of the Apify Key-Value Store used when deduplicateAcrossRuns is enabled.",
+			"editor": "textfield",
+			"default": "prace-za-rohem-seen-jobs"
+		},
+		"maxConcurrency": {
+			"title": "Max Concurrency",
+			"type": "integer",
+			"description": "Conservative maximum concurrent requests (default 4, max 16).",
+			"minimum": 1,
+			"maximum": 16,
+			"default": 4
+		},
+		"requestDelayMs": {
+			"title": "Minimum Per-Host Request Delay (ms)",
+			"type": "integer",
+			"description": "Minimum spacing between requests to the same host (default 500 ms with randomized jitter).",
+			"minimum": 100,
+			"maximum": 10000,
+			"default": 500
+		},
+		"enablePayPerEvent": {
+			"title": "Enable Pay-Per-Event Billing",
+			"type": "boolean",
+			"description": "Track and bill Pay-Per-Event usage (actor-start, job-listing, company-info, employer-rating). Automatically forced to true on Apify Cloud (Actor.isAtHome()).",
+			"default": false
+		},
+		"proxyConfiguration": {
+			"title": "Proxy Configuration",
+			"type": "object",
+			"description": "Optional Apify Proxy or custom proxy configuration.",
+			"editor": "proxy",
+			"default": {
+				"useApifyProxy": false
+			}
+		}
+	}
+}

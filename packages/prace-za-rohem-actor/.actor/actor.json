@@ -1,0 +1,20 @@
+{
+	"actorSpecification": 1,
+	"name": "prace-za-rohem-scraper",
+	"title": "Práce za Rohem Scraper (Czechia)",
+	"description": "Extract normalized Czech job listings, geo-radius matches, salaries, native Atmoskop summaries, and opt-in recruiter contacts from Práce za Rohem (pracezarohem.cz) with Apify v4, Effect v4, friendly rate limiting, and Pay-Per-Event metering.",
+	"version": "1.0",
+	"minMemoryMbytes": 256,
+	"maxMemoryMbytes": 1024,
+	"defaultMemoryMbytes": 512,
+	"meta": {
+		"templateId": "ts-crawlee-cheerio-effect-v4"
+	},
+	"dockerfile": "../Dockerfile",
+	"input": "./input_schema.json",
+	"output": "./output_schema.json",
+	"storages": {
+		"dataset": "./dataset_schema.json",
+		"keyValueStore": "./key_value_store_schema.json"
+	}
+}

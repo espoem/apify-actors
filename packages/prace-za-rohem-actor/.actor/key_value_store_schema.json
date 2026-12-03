@@ -1,0 +1,13 @@
+{
+	"actorKeyValueStoreSchemaVersion": 1,
+	"title": "Práce za Rohem Scraper Key-Value Store",
+	"description": "Run telemetry and diagnostics saved to the Actor's default Key-Value Store.",
+	"collections": {
+		"runSummary": {
+			"title": "Run Summary",
+			"description": "Structured JSON telemetry summary for the completed run (RUN_SUMMARY).",
+			"key": "RUN_SUMMARY",
+			"contentTypes": ["application/json"]
+		}
+	}
+}

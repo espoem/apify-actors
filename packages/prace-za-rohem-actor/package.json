@@ -1,0 +1,45 @@
+{
+  "name": "@espoem/prace-za-rohem-actor",
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/scraper/index.ts",
+      "import": "./src/scraper/index.ts",
+      "default": "./src/scraper/index.ts"
+    },
+    "./contracts": "./src/scraper/contracts.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist-sdk/index.d.mts",
+        "import": "./dist-sdk/index.mjs",
+        "default": "./dist-sdk/index.mjs"
+      },
+      "./contracts": "./src/scraper/contracts.ts"
+    }
+  },
+  "scripts": {
+    "start": "node src/actor/main.ts",
+    "start:actor": "node src/actor/main.ts",
+    "pack:sdk": "vp pack",
+    "typecheck": "tsc --noEmit",
+    "verify:tla": "sh -c 'for f in src/scraper/specs/*.tla.ts; do bunx tla-ts -deadlock \"$f\" || exit 1; done && rm -f src/scraper/specs/*.tla src/scraper/specs/*.cfg'"
+  },
+  "dependencies": {
+    "@espoem/scraper-core": "workspace:*",
+    "apify": "4.0.0-rc.2",
+    "cheerio": "1.2.0",
+    "crawlee": "4.0.0-rc.3",
+    "effect": "4.1.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "typescript": "^7.0.2",
+    "vite-plus": "^1.8.0"
+  }
+}

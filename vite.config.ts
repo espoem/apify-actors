@@ -80,6 +80,7 @@ export default defineConfig({
 			include: [
 				'packages/scraper-core/src/**/*.ts',
 				'packages/jobs-cz-actor/src/scraper/**/*.ts',
+				'packages/prace-za-rohem-actor/src/scraper/**/*.ts',
 				'apps/workbench/src/workbench/state.ts',
 			],
 			exclude: ['**/*.test.ts', '**/specs/**'],
