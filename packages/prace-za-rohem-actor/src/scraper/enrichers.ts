@@ -293,8 +293,95 @@ function parseNumericValue(raw: string | number | null | undefined): number | nu
 	return Number.isFinite(parsed) ? parsed : null;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseFiniteNumber(value: unknown): number | null {
+	return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+interface ExtractedAtmoskopNextData {
+	readonly overallScore: number | null;
+	readonly reviewCount: number | null;
+	readonly subScores: Record<string, number>;
+}
+
+function extractAtmoskopNextData($: ReturnType<typeof loadHtml>): ExtractedAtmoskopNextData {
+	const raw = $('script#__NEXT_DATA__[type="application/json"], script#__NEXT_DATA__')
+		.first()
+		.text()
+		.trim();
+	if (!raw) {
+		return { overallScore: null, reviewCount: null, subScores: {} };
+	}
+
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		if (!isRecord(parsed)) {
+			return { overallScore: null, reviewCount: null, subScores: {} };
+		}
+		const props = isRecord(parsed.props) ? parsed.props : null;
+		const pageProps = props && isRecord(props.pageProps) ? props.pageProps : null;
+		const apolloState =
+			pageProps && isRecord(pageProps.initialApolloState) ? pageProps.initialApolloState : null;
+		const rootQuery =
+			apolloState && isRecord(apolloState.ROOT_QUERY) ? apolloState.ROOT_QUERY : null;
+
+		if (!apolloState || !rootQuery) {
+			return { overallScore: null, reviewCount: null, subScores: {} };
+		}
+
+		let profileOverview: Record<string, unknown> | null = null;
+		for (const [key, value] of Object.entries(rootQuery)) {
+			let candidate: unknown = value;
+			if (isRecord(candidate) && typeof candidate['__ref'] === 'string') {
+				candidate = apolloState[candidate['__ref']];
+			}
+			if (
+				isRecord(candidate) &&
+				(candidate['__typename'] === 'ProfileOverview' || key.startsWith('profileOverview('))
+			) {
+				profileOverview = candidate;
+				break;
+			}
+		}
+
+		if (!profileOverview) {
+			return { overallScore: null, reviewCount: null, subScores: {} };
+		}
+
+		const overallScore = parseFiniteNumber(profileOverview.employerSatisfaction);
+		const reviewCount = parseFiniteNumber(profileOverview.countOfReviews);
+		const subScores: Record<string, number> = {};
+
+		const colleagues = parseFiniteNumber(profileOverview.colleaguesSatisfaction);
+		if (colleagues !== null) {
+			subScores.colleagues = colleagues;
+		}
+		const boss = parseFiniteNumber(profileOverview.bossSatisfaction);
+		if (boss !== null) {
+			subScores.boss = boss;
+		}
+
+		return { overallScore, reviewCount, subScores };
+	} catch {
+		return { overallScore: null, reviewCount: null, subScores: {} };
+	}
+}
+
+function hasAtmoskopRatingData(rating: PraceZaRohemEmployerRating): boolean {
+	return (
+		rating.overallScore !== null ||
+		rating.reviewCount !== null ||
+		Object.keys(rating.subScores).length > 0
+	);
+}
+
 export function parseAtmoskopDetailHtml(html: string, url: string): PraceZaRohemEmployerRating {
 	const $ = loadHtml(html);
+
+	const nextData = extractAtmoskopNextData($);
 
 	let jsonLdScore: number | null = null;
 	let jsonLdReviews: number | null = null;
@@ -330,23 +417,27 @@ export function parseAtmoskopDetailHtml(html: string, url: string): PraceZaRohem
 
 	const summaryEl = $('[data-atmoskop-score]').first();
 	const overallScore =
+		nextData.overallScore ??
 		parseNumericValue(summaryEl.attr('data-atmoskop-score')) ??
 		parseNumericValue($('[data-rating]').first().attr('data-rating')) ??
 		jsonLdScore;
 
 	const reviewCount =
+		nextData.reviewCount ??
 		parseNumericValue(summaryEl.attr('data-review-count')) ??
 		parseNumericValue($('[data-review-count]').first().attr('data-review-count')) ??
 		jsonLdReviews;
 
-	const subScores: Record<string, number> = {};
-	$('[data-subscore-label]').each((_idx, el) => {
-		const label = ($(el).attr('data-subscore-label') ?? '').replace(/\s+/g, ' ').trim();
-		const value = parseNumericValue($(el).attr('data-subscore-value') ?? $(el).text());
-		if (label && value !== null) {
-			subScores[label] = value;
-		}
-	});
+	const subScores: Record<string, number> = { ...nextData.subScores };
+	if (Object.keys(subScores).length === 0) {
+		$('[data-subscore-label]').each((_idx, el) => {
+			const label = ($(el).attr('data-subscore-label') ?? '').replace(/\s+/g, ' ').trim();
+			const value = parseNumericValue($(el).attr('data-subscore-value') ?? $(el).text());
+			if (label && value !== null) {
+				subScores[label] = value;
+			}
+		});
+	}
 
 	if (Object.keys(subScores).length === 0) {
 		$('.atmoskop-subscore, .rating-category').each((_idx, el) => {
@@ -398,22 +489,6 @@ export function makeAresEnricher(options: EnricherOptions): AresEnricher {
 					};
 				}
 
-				let charged = false;
-				if (options.enablePayPerEvent) {
-					const chargeResult = yield* chargeMeter.charge(PZR_PPE_EVENTS.COMPANY_INFO, 1);
-					if (
-						!canCommitChargedRecord(chargeResult.chargedCount, chargeResult.eventChargeLimitReached)
-					) {
-						return {
-							data: null,
-							cached: false,
-							charged: false,
-							limitReached: true,
-						};
-					}
-					charged = chargeResult.chargedCount > 0;
-				}
-
 				const bodyText = yield* fetchAllowlistedTextEffect({
 					initialUrl: ARES_SEARCH_ENDPOINT,
 					policy: ARES_SECURITY_POLICY,
@@ -440,6 +515,32 @@ export function makeAresEnricher(options: EnricherOptions): AresEnricher {
 				});
 
 				const info = parseAresSubject(parsed);
+				if (!info) {
+					cache.set(cacheKey, null);
+					return {
+						data: null,
+						cached: false,
+						charged: false,
+						limitReached: false,
+					};
+				}
+
+				let charged = false;
+				if (options.enablePayPerEvent) {
+					const chargeResult = yield* chargeMeter.charge(PZR_PPE_EVENTS.COMPANY_INFO, 1);
+					if (
+						!canCommitChargedRecord(chargeResult.chargedCount, chargeResult.eventChargeLimitReached)
+					) {
+						return {
+							data: null,
+							cached: false,
+							charged: false,
+							limitReached: true,
+						};
+					}
+					charged = chargeResult.chargedCount > 0;
+				}
+
 				cache.set(cacheKey, info);
 
 				return {
@@ -499,6 +600,31 @@ export function makeAtmoskopEnricher(options: EnricherOptions): AtmoskopEnricher
 					};
 				}
 
+				const html = yield* fetchAllowlistedTextEffect({
+					initialUrl: parsedUrl.toString(),
+					policy: ATMOSKOP_SECURITY_POLICY,
+					method: 'GET',
+					headers: {
+						Accept: 'text/html,application/xhtml+xml;q=0.9',
+						'Accept-Language': 'cs-CZ,cs;q=0.9',
+					},
+					transport: options.transport,
+				});
+
+				const rating = parseAtmoskopDetailHtml(html, parsedUrl.toString());
+				if (!hasAtmoskopRatingData(rating)) {
+					cache.set(urlKey, null);
+					if (companyKey) {
+						cache.set(`company:${companyKey}`, null);
+					}
+					return {
+						data: null,
+						cached: false,
+						charged: false,
+						limitReached: false,
+					};
+				}
+
 				let charged = false;
 				if (options.enablePayPerEvent) {
 					const chargeResult = yield* chargeMeter.charge(PZR_PPE_EVENTS.EMPLOYER_RATING, 1);
@@ -515,18 +641,6 @@ export function makeAtmoskopEnricher(options: EnricherOptions): AtmoskopEnricher
 					charged = chargeResult.chargedCount > 0;
 				}
 
-				const html = yield* fetchAllowlistedTextEffect({
-					initialUrl: parsedUrl.toString(),
-					policy: ATMOSKOP_SECURITY_POLICY,
-					method: 'GET',
-					headers: {
-						Accept: 'text/html,application/xhtml+xml;q=0.9',
-						'Accept-Language': 'cs-CZ,cs;q=0.9',
-					},
-					transport: options.transport,
-				});
-
-				const rating = parseAtmoskopDetailHtml(html, parsedUrl.toString());
 				cache.set(urlKey, rating);
 				if (companyKey) {
 					cache.set(`company:${companyKey}`, rating);
