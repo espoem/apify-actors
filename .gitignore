@@ -2,6 +2,7 @@ node_modules/
 build/
 dist/
 dist-sdk/
+dist-actor/
 coverage/
 storage/
 .DS_Store
