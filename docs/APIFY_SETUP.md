@@ -119,7 +119,9 @@ cd packages/prace-za-rohem-actor && apify run
 Both actors write outputs to:
 
 - `storage/datasets/default/*.json` — Normalized job records.
-- `storage/key_value_stores/default/RUN_SUMMARY.json` — Structured telemetry, enrichment/template counts, rate-limit events, and itemized PPE charge ledger.
+- `storage/key_value_stores/default/RUN_SUMMARY` — Structured telemetry, enrichment/template counts, rate-limit events, and itemized PPE charge ledger.
+
+Crawlee v4 (`@crawlee/fs-storage`) writes local key-value store records under their exact extensionless key name alongside a `.__metadata__.json` file (`application/json`); `INPUT.json` works because `Actor.getInput()` applies a local convenience fallback.
 
 ---
 
