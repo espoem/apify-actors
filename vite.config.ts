@@ -81,7 +81,7 @@ export default defineConfig({
 				'packages/scraper-core/src/**/*.ts',
 				'packages/jobs-cz-actor/src/scraper/**/*.ts',
 				'packages/prace-za-rohem-actor/src/scraper/**/*.ts',
-				'apps/workbench/src/workbench/state.ts',
+				'apps/workbench/src/workbench/{state,invariants}.ts',
 			],
 			exclude: ['**/*.test.ts', '**/specs/**'],
 		},

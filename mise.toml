@@ -33,17 +33,25 @@ description = "Run Vitest unit tests with V8 coverage report"
 run = "bun run test:coverage"
 
 [tasks.pack]
-description = "Bundle the Jobs.cz TypeScript SDK as ESM + .d.ts via vp pack"
+description = "Bundle Jobs.cz and Práce za Rohem TypeScript SDKs as ESM + .d.ts via vp pack"
 run = "bun run pack:sdk"
 
+[tasks.verify-tla]
+description = "Model-check all 5 production-wired TLA+ specs across all 4 workspace packages"
+run = "bun run verify:tla"
+
 [tasks.check]
-description = "Run full Vite+ verification gate (format, type-aware lint, typecheck, Vitest)"
+description = "Run full monorepo verification gate (Oxfmt, type-aware Oxlint, typecheck, Vitest, TLA+)"
 run = "bun run check"
 
 [tasks.actor-run]
 description = "Execute the Jobs.cz Apify Actor locally"
-run = "bun run start:actor"
+run = "bun run start:jobs-cz"
+
+[tasks.actor-run-pzr]
+description = "Execute the Práce za Rohem Apify Actor locally"
+run = "bun run start:prace-za-rohem"
 
 [tasks.workbench]
-description = "Start the local SolidJS 2.x Actor Workbench and Fastify v5 API on port 3000"
+description = "Start the multi-actor SolidJS 2.x Actor Workbench and Fastify v5 API on port 3000"
 run = "bun run dev"

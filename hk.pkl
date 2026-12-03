@@ -20,6 +20,12 @@ steps {
 		check = "bun x vp test run"
 	}
 
+	["verify-tla"] = {
+		depends = "vp-test"
+		glob = List("packages/**/*.ts", "apps/**/*.ts")
+		check = "bun run verify:tla"
+	}
+
 	["trailing-whitespace"] = Builtins.trailing_whitespace
 	["newlines"] = Builtins.newlines
 }
@@ -39,6 +45,7 @@ hooks {
 		steps {
 			["vp-check"] = {}
 			["vp-test"] = {}
+			["verify-tla"] = {}
 		}
 	}
 }
