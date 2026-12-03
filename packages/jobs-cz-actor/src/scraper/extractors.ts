@@ -335,6 +335,271 @@ function extractTitleAndEmployerSuffix(rawTitle: string): {
 	return { title: cleaned, employerHint: null };
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+	return value !== null && typeof value === 'object' && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: null;
+}
+
+function extractNextFlightStream($: cheerio.CheerioAPI): string {
+	const chunks: string[] = [];
+	const marker = 'self.__next_f.push(';
+
+	$('script').each((_idx, el) => {
+		const text = $(el).text();
+		if (!text.includes(marker)) return;
+
+		let cursor = 0;
+		while (cursor < text.length) {
+			const start = text.indexOf(marker, cursor);
+			if (start === -1) break;
+			let pos = start + marker.length;
+
+			while (pos < text.length && /\s/.test(text[pos])) pos += 1;
+			if (text[pos] !== '[') {
+				cursor = pos + 1;
+				continue;
+			}
+			pos += 1;
+			while (pos < text.length && /\s/.test(text[pos])) pos += 1;
+			if (text[pos] !== '1') {
+				cursor = pos + 1;
+				continue;
+			}
+			pos += 1;
+			while (pos < text.length && /\s/.test(text[pos])) pos += 1;
+			if (text[pos] !== ',') {
+				cursor = pos + 1;
+				continue;
+			}
+			pos += 1;
+			while (pos < text.length && /\s/.test(text[pos])) pos += 1;
+			if (text[pos] !== '"') {
+				cursor = pos + 1;
+				continue;
+			}
+
+			const quoteStart = pos;
+			pos += 1;
+			let escaped = false;
+			while (pos < text.length) {
+				const ch = text[pos];
+				if (escaped) {
+					escaped = false;
+				} else if (ch === '\\') {
+					escaped = true;
+				} else if (ch === '"') {
+					break;
+				}
+				pos += 1;
+			}
+
+			if (pos >= text.length || text[pos] !== '"') break;
+			const literal = text.slice(quoteStart, pos + 1);
+			try {
+				const decoded = JSON.parse(literal) as unknown;
+				if (typeof decoded === 'string') {
+					chunks.push(decoded);
+				}
+			} catch {
+				// Ignore malformed flight literal
+			}
+			cursor = pos + 1;
+		}
+	});
+
+	return chunks.join('');
+}
+
+function extractBalancedJsonArray(source: string, openBracketIndex: number): string | null {
+	if (source[openBracketIndex] !== '[') return null;
+	let depth = 0;
+	let inString = false;
+	let escaped = false;
+
+	for (let i = openBracketIndex; i < source.length; i += 1) {
+		const ch = source[i];
+		if (inString) {
+			if (escaped) {
+				escaped = false;
+			} else if (ch === '\\') {
+				escaped = true;
+			} else if (ch === '"') {
+				inString = false;
+			}
+			continue;
+		}
+		if (ch === '"') {
+			inString = true;
+		} else if (ch === '[') {
+			depth += 1;
+		} else if (ch === ']') {
+			depth -= 1;
+			if (depth === 0) {
+				return source.slice(openBracketIndex, i + 1);
+			}
+		}
+	}
+
+	return null;
+}
+
+function formatBetaRscSalary(salaryObj: Record<string, unknown> | null): string | null {
+	if (!salaryObj) return null;
+	const min =
+		typeof salaryObj.min === 'number' && Number.isFinite(salaryObj.min) ? salaryObj.min : null;
+	const max =
+		typeof salaryObj.max === 'number' && Number.isFinite(salaryObj.max) ? salaryObj.max : null;
+	if (min === null && max === null) return null;
+
+	const currency =
+		typeof salaryObj.currency === 'string' && salaryObj.currency.trim()
+			? salaryObj.currency.trim().toUpperCase()
+			: 'CZK';
+	const periodRaw =
+		typeof salaryObj.period === 'string' ? salaryObj.period.trim().toUpperCase() : '';
+	const periodSuffix =
+		periodRaw === 'HOUR'
+			? ' / hour'
+			: periodRaw === 'DAY'
+				? ' / day'
+				: periodRaw === 'YEAR'
+					? ' / year'
+					: periodRaw === 'MONTH'
+						? ' / month'
+						: '';
+
+	const rangeText =
+		min !== null && max !== null && min !== max ? `${min} – ${max}` : String(min ?? max);
+	return `${rangeText} ${currency}${periodSuffix}`;
+}
+
+function extractBetaRscSearchCards(
+	$: cheerio.CheerioAPI,
+	pageUrl: string,
+	languageMutation: ResolvedLanguage,
+	seenIds: Set<string>,
+): { readonly cards: SearchCardSummary[]; readonly totalItems: number | null } {
+	const rscStream = extractNextFlightStream($);
+	if (!rscStream) return { cards: [], totalItems: null };
+
+	const totalMatch = /"totalItems":(\d{1,9})/.exec(rscStream);
+	const totalItems = totalMatch ? Number.parseInt(totalMatch[1], 10) : null;
+
+	const cards: SearchCardSummary[] = [];
+	const itemsMarker = '"currentPageItems":[';
+	let searchFrom = 0;
+
+	while (searchFrom < rscStream.length) {
+		const markerIdx = rscStream.indexOf(itemsMarker, searchFrom);
+		if (markerIdx === -1) break;
+		const arrayStart = markerIdx + itemsMarker.length - 1;
+		const rawArray = extractBalancedJsonArray(rscStream, arrayStart);
+		searchFrom = arrayStart + 1;
+		if (!rawArray) continue;
+
+		let parsed: unknown;
+		try {
+			parsed = JSON.parse(rawArray) as unknown;
+		} catch {
+			continue;
+		}
+		if (!Array.isArray(parsed)) continue;
+
+		for (const entry of parsed) {
+			const item = asRecord(entry);
+			if (!item) continue;
+
+			const metadata = asRecord(item.metadata);
+			const advert = asRecord(item.advert);
+			const company = asRecord(item.company);
+			const extended = asRecord(item.extended);
+			const deprecated = asRecord(item.deprecated);
+
+			const title = cleanText(typeof advert?.title === 'string' ? advert.title : '');
+			if (!title) continue;
+
+			const rawRecId = deprecated?.recruitmentId;
+			const recruitmentId =
+				typeof rawRecId === 'number' && Number.isInteger(rawRecId) && rawRecId > 0
+					? String(rawRecId)
+					: typeof rawRecId === 'string' && /^\d{5,14}$/.test(rawRecId.trim())
+						? rawRecId.trim()
+						: null;
+
+			const advertId =
+				typeof metadata?.advertId === 'string' && metadata.advertId.trim().length > 0
+					? metadata.advertId.trim()
+					: null;
+
+			const careerPage = asRecord(extended?.careerPage);
+			const careerPageUrl =
+				typeof careerPage?.url === 'string' ? resolveAbsoluteUrl(careerPage.url, pageUrl) : null;
+
+			const detailUrl = recruitmentId
+				? `https://www.jobs.cz/rpd/${recruitmentId}/`
+				: (careerPageUrl ?? (advertId ? `https://beta.jobs.cz/nabidka/${advertId}/` : null));
+			if (!detailUrl) continue;
+
+			const jobId = recruitmentId ?? advertId ?? deriveJobIdFromUrl(detailUrl);
+			if (seenIds.has(jobId)) continue;
+			seenIds.add(jobId);
+
+			const companyName =
+				cleanText(typeof company?.publicName === 'string' ? company.publicName : '') ||
+				'Unknown Employer';
+
+			const workLocation = asRecord(advert?.workLocation);
+			const places = Array.isArray(workLocation?.places) ? workLocation.places : [];
+			const firstPlace = places.length > 0 ? asRecord(places[0]) : null;
+			const location =
+				cleanText(
+					typeof firstPlace?.label === 'string'
+						? firstPlace.label
+						: typeof firstPlace?.city === 'string'
+							? firstPlace.city
+							: '',
+				) || 'Czech Republic';
+
+			const salaryRaw = formatBetaRscSalary(asRecord(advert?.salary));
+			const publishedRelativeRaw =
+				cleanText(typeof metadata?.publishedAt === 'string' ? metadata.publishedAt : '') || null;
+
+			const itemLanguage: ResolvedLanguage =
+				advert?.language === 'en' ? 'en' : advert?.language === 'cs' ? 'cs' : languageMutation;
+
+			const tags: string[] = [];
+			const locationType = typeof workLocation?.type === 'string' ? workLocation.type : '';
+			if (locationType === 'REMOTE') {
+				tags.push('Remote');
+			} else if (locationType === 'HYBRID') {
+				tags.push('Hybrid');
+			} else if (locationType === 'WORK_MOSTLY_FROM_HOME') {
+				tags.push('Práce převážně z domova');
+			} else if (locationType === 'PARTIAL_WORK_FROM_HOME') {
+				tags.push('Možnost práce z domova');
+			}
+
+			cards.push({
+				jobId,
+				title,
+				company: companyName,
+				location,
+				detailUrl,
+				salaryRaw,
+				publishedRelativeRaw,
+				languageMutation: itemLanguage,
+				tags,
+			});
+		}
+	}
+
+	return {
+		cards,
+		totalItems: totalItems !== null && Number.isFinite(totalItems) ? totalItems : null,
+	};
+}
+
 export function extractSearchPage(
 	html: string,
 	pageUrl: string,
@@ -449,6 +714,13 @@ export function extractSearchPage(
 		});
 	});
 
+	let rscTotalItems: number | null = null;
+	if (cards.length === 0) {
+		const rscFallback = extractBetaRscSearchCards($, pageUrl, languageMutation, seenIds);
+		cards.push(...rscFallback.cards);
+		rscTotalItems = rscFallback.totalItems;
+	}
+
 	const nextHref = $('a[rel="next"], a.Pagination__button--next, [data-test="pagination-next"]')
 		.first()
 		.attr('href');
@@ -458,15 +730,18 @@ export function extractSearchPage(
 		$('[data-test="serp-count"], .SearchHeader__count, h1').first().text(),
 	);
 	const countMatch = /(\d[\d\s\u00a0]{0,7})/.exec(countText);
-	const totalCountHint = countMatch
+	const domCountHint = countMatch
 		? Number.parseInt(countMatch[1].replace(/[\s\u00a0]/g, ''), 10)
 		: null;
+	const totalCountHint =
+		domCountHint !== null && Number.isFinite(domCountHint) ? domCountHint : rscTotalItems;
 
 	return {
 		languageMutation,
 		cards,
 		nextPageUrl,
-		totalCountHint: Number.isFinite(totalCountHint) ? totalCountHint : null,
+		totalCountHint:
+			totalCountHint !== null && Number.isFinite(totalCountHint) ? totalCountHint : null,
 	};
 }
 
