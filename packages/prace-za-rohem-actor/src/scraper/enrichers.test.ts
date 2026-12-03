@@ -9,6 +9,7 @@ import {
 	makeAresEnricher,
 	makeAtmoskopEnricher,
 	normalizeCompanyCacheKey,
+	parseAtmoskopDetailHtml,
 } from './enrichers.ts';
 
 const publicDns = async () => [{ address: '185.10.20.30', family: 4 }];
@@ -182,16 +183,19 @@ describe('ARES & Atmoskop external enrichers', () => {
 			Effect.gen(function* () {
 				const first = yield* ares.enrich('Logistika Bohemia s.r.o.');
 				const second = yield* ares.enrich('Moravia Express a.s.');
+				const third = yield* ares.enrich('Silesia Cargo s.r.o.');
 				const meter = yield* ChargeMeter;
 				const ledger = yield* meter.getLedger();
-				return { first, second, ledger };
+				return { first, second, third, ledger };
 			}).pipe(Effect.provide(makeTestLayer({ enabled: true, maxEventsCap: 1 }))),
 		);
 
-		expect(fetchCalls).toBe(1);
+		expect(fetchCalls).toBe(2);
 		expect(result.first.data?.companyIco).toBe('27074358');
 		expect(result.second.data).toBeNull();
 		expect(result.second.limitReached).toBe(true);
+		expect(result.third.data).toBeNull();
+		expect(result.third.limitReached).toBe(true);
 		expect(result.ledger.limitReached).toBe(true);
 		expect(result.ledger.totalEvents).toBe(1);
 	});
@@ -274,5 +278,177 @@ describe('ARES & Atmoskop external enrichers', () => {
 				.pipe(Effect.provide(makeTestLayer({ enabled: false }))),
 		);
 		expect(sizeExit._tag).toBe('Failure');
+	});
+
+	it('parses Atmoskop ratings from Next.js __NEXT_DATA__ initialApolloState ProfileOverview', () => {
+		const nextDataHtml = `<!doctype html>
+<html lang="cs">
+<head><title>Adecco – Atmoskop.cz</title></head>
+<body>
+	<div id="__next">SSR content</div>
+	<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+		props: {
+			pageProps: {
+				initialApolloState: {
+					ROOT_QUERY: {
+						__typename: 'Query',
+						'profileOverview({"employerId":"2921530"})': {
+							__typename: 'ProfileOverview',
+							employerSatisfaction: 65,
+							countOfReviews: 117,
+							colleaguesSatisfaction: 78,
+							bossSatisfaction: 70,
+						},
+					},
+				},
+			},
+		},
+	})}</script>
+</body>
+</html>`;
+
+		const parsed = parseAtmoskopDetailHtml(
+			nextDataHtml,
+			'https://www.atmoskop.cz/nazory-na-zamestnavatele/2921530-adecco-spol-s-r-o',
+		);
+
+		expect(parsed).toEqual({
+			url: 'https://www.atmoskop.cz/nazory-na-zamestnavatele/2921530-adecco-spol-s-r-o',
+			overallScore: 65,
+			reviewCount: 117,
+			subScores: {
+				colleagues: 78,
+				boss: 70,
+			},
+		});
+	});
+
+	it('omits non-numeric sub-scores in __NEXT_DATA__ and supports Apollo __ref resolution', () => {
+		const nextDataRefHtml = `<!doctype html>
+<html lang="cs">
+<body>
+	<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({
+		props: {
+			pageProps: {
+				initialApolloState: {
+					'ProfileOverview:2966919': {
+						__typename: 'ProfileOverview',
+						employerSatisfaction: 73,
+						countOfReviews: 2,
+						colleaguesSatisfaction: 80,
+						bossSatisfaction: null,
+					},
+					ROOT_QUERY: {
+						'profileOverview({"employerId":"2966919"})': {
+							__ref: 'ProfileOverview:2966919',
+						},
+					},
+				},
+			},
+		},
+	})}</script>
+</body>
+</html>`;
+
+		const parsed = parseAtmoskopDetailHtml(
+			nextDataRefHtml,
+			'https://www.atmoskop.cz/nazory-na-zamestnavatele/2966919-omnitron-s-r-o',
+		);
+
+		expect(parsed).toEqual({
+			url: 'https://www.atmoskop.cz/nazory-na-zamestnavatele/2966919-omnitron-s-r-o',
+			overallScore: 73,
+			reviewCount: 2,
+			subScores: {
+				colleagues: 80,
+			},
+		});
+	});
+
+	it('does not charge PPE when Atmoskop or ARES returns empty enrichment data and caches the miss', async () => {
+		let atmoskopFetches = 0;
+		const atmoskop = makeAtmoskopEnricher({
+			enabled: true,
+			enablePayPerEvent: true,
+			transport: {
+				dnsLookup: publicDns,
+				fetchImpl: async () => {
+					atmoskopFetches += 1;
+					return new Response(
+						'<!doctype html><html><body><div>No reviews yet</div></body></html>',
+						{
+							status: 200,
+							headers: { 'content-type': 'text/html; charset=utf-8' },
+						},
+					);
+				},
+			},
+		});
+
+		let aresFetches = 0;
+		const ares = makeAresEnricher({
+			enabled: true,
+			enablePayPerEvent: true,
+			transport: {
+				dnsLookup: publicDns,
+				fetchImpl: async () => {
+					aresFetches += 1;
+					return new Response(JSON.stringify({ pocetCelkem: 0, ekonomickeSubjekty: [] }), {
+						status: 200,
+						headers: { 'content-type': 'application/json' },
+					});
+				},
+			},
+		});
+
+		const result = await Effect.runPromise(
+			Effect.gen(function* () {
+				const atmoskopFirst = yield* atmoskop.enrich({
+					company: 'Empty Rating Corp',
+					atmoskopUrl: 'https://www.atmoskop.cz/nazory-na-zamestnavatele/9999999-empty',
+				});
+				const atmoskopSecond = yield* atmoskop.enrich({
+					company: 'Empty Rating Corp',
+					atmoskopUrl: 'https://www.atmoskop.cz/nazory-na-zamestnavatele/9999999-empty',
+				});
+				const aresFirst = yield* ares.enrich('Unknown Subject s.r.o.');
+				const aresSecond = yield* ares.enrich('Unknown Subject s.r.o.');
+				const meter = yield* ChargeMeter;
+				const ledger = yield* meter.getLedger();
+				return { atmoskopFirst, atmoskopSecond, aresFirst, aresSecond, ledger };
+			}).pipe(Effect.provide(makeTestLayer({ enabled: true, maxEventsCap: 5 }))),
+		);
+
+		expect(atmoskopFetches).toBe(1);
+		expect(result.atmoskopFirst).toEqual({
+			data: null,
+			cached: false,
+			charged: false,
+			limitReached: false,
+		});
+		expect(result.atmoskopSecond).toEqual({
+			data: null,
+			cached: true,
+			charged: false,
+			limitReached: false,
+		});
+
+		expect(aresFetches).toBe(1);
+		expect(result.aresFirst).toEqual({
+			data: null,
+			cached: false,
+			charged: false,
+			limitReached: false,
+		});
+		expect(result.aresSecond).toEqual({
+			data: null,
+			cached: true,
+			charged: false,
+			limitReached: false,
+		});
+
+		expect(result.ledger.totalEvents).toBe(0);
+		expect(result.ledger.events[PZR_PPE_EVENTS.EMPLOYER_RATING]).toBeUndefined();
+		expect(result.ledger.events[PZR_PPE_EVENTS.COMPANY_INFO]).toBeUndefined();
 	});
 });

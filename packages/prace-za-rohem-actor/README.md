@@ -35,33 +35,33 @@ You can search with structured filters (`searchQueries`, `locations`, `regions`)
 
 ### Key Parameters
 
-| Parameter                 | Default                    | Description                                                                                             |
-| :------------------------ | :------------------------- | :------------------------------------------------------------------------------------------------------ |
-| `searchQueries`           | `[]`                       | Keywords or job titles to search (e.g., `["skladník", "řidič"]`). Leave empty to fetch all jobs in area. |
-| `locations`               | `[]`                       | Czech cities, addresses, or `@lat,lon` coordinates (e.g., `["Brno"]`, `["Praha"]`).                     |
-| `regions`                 | `[]`                       | Specific Czech regions (`kraje`) slugs (e.g., `["jihomoravsky-kraj", "hlavni-mesto-praha"]`).           |
-| `radiusKm`                | `50`                       | Search radius in kilometers (`1`–`100`) around each resolved location or region centroid.               |
-| `startUrls`               | `[]`                       | Direct Práce za Rohem search (`/nabidky/...`), API, or job detail (`/dl/jd/<id>`) URLs.                 |
-| `employmentTypes`         | `[]`                       | Native API filter: `full-time` (Plný úvazek), `part-time` (Částečný úvazek), `temporary` (Brigáda).     |
-| `educationLevel`          | `"any"`                    | Minimum education: `any`, `elementary`, `apprenticeship`, `secondary`, or `university`.                 |
-| `salaryMin`               | `null`                     | Minimum salary in CZK (interpreted according to `salaryPeriod`).                                        |
-| `salaryPeriod`            | `"month"`                  | Salary unit for `salaryMin`: `month` (Měsíčně) or `hour` (Za hodinu).                                   |
-| `sortBy`                  | `"time"`                   | Sort order: `time` (newest first) or `distance` (closest first).                                        |
-| `publishedWithinDays`     | `0`                        | Keep only listings published within the last N days (`0` disables date filtering).                      |
-| `onlyDirectEmployers`     | `false`                    | Exclude listings posted by staffing/recruiting agencies.                                                |
-| `excludeKeywords`         | `[]`                       | Case-insensitive keywords to exclude from title or description.                                         |
-| `includeDetails`          | `false`                    | Fetch full advert detail (plain-text description, job properties). Automatically enabled if `extractContacts: true`. |
-| `extractContacts`         | `false`                    | **GDPR opt-in**: include recruiter name, email, and phone. When `false`, all recruiter PII is redacted. |
-| `includeCompanyInfo`      | `false`                    | **Opt-in enrichment (extra PPE)**: look up official ARES company metadata (cached per company).         |
-| `includeEmployerRating`   | `false`                    | **Opt-in enrichment (extra PPE)**: fetch detailed Atmoskop sub-scores (cached per company).             |
-| `partitionByRegion`       | `false`                    | Split nationwide searches across all 14 Czech regions (`kraje`) to go beyond the 5,050-item query cap.  |
-| `deduplicateAcrossRuns`   | `false`                    | Skip `jobId`s already stored in `deduplicationStoreName` from previous runs.                            |
-| `deduplicationStoreName`  | `"prace-za-rohem-seen-jobs"` | Named Key-Value Store used when `deduplicateAcrossRuns: true`.                                        |
-| `maxItems`                | `100`                      | Maximum number of normalized job records to return (`1`–`50000`).                                       |
-| `pageLimit`               | `50`                       | Results per API page (`1`–`50`).                                                                        |
-| `maxConcurrency`          | `4`                        | Maximum concurrent HTTP requests (`1`–`8`).                                                             |
-| `requestDelayMs`          | `500`                      | Minimum per-host spacing in milliseconds (`350`–`5000`).                                                |
-| `proxyConfiguration`      | No proxy                   | Optional proxy configuration (not required for normal polite runs).                                     |
+| Parameter                | Default                      | Description                                                                                                          |
+| :----------------------- | :--------------------------- | :------------------------------------------------------------------------------------------------------------------- |
+| `searchQueries`          | `[]`                         | Keywords or job titles to search (e.g., `["skladník", "řidič"]`). Leave empty to fetch all jobs in area.             |
+| `locations`              | `[]`                         | Czech cities, addresses, or `@lat,lon` coordinates (e.g., `["Brno"]`, `["Praha"]`).                                  |
+| `regions`                | `[]`                         | Specific Czech regions (`kraje`) slugs (e.g., `["jihomoravsky-kraj", "hlavni-mesto-praha"]`).                        |
+| `radiusKm`               | `50`                         | Search radius in kilometers (`1`–`100`) around each resolved location or region centroid.                            |
+| `startUrls`              | `[]`                         | Direct Práce za Rohem search (`/nabidky/...`), API, or job detail (`/dl/jd/<id>`) URLs.                              |
+| `employmentTypes`        | `[]`                         | Native API filter: `full-time` (Plný úvazek), `part-time` (Částečný úvazek), `temporary` (Brigáda).                  |
+| `educationLevel`         | `"any"`                      | Minimum education: `any`, `elementary`, `apprenticeship`, `secondary`, or `university`.                              |
+| `salaryMin`              | `null`                       | Minimum salary in CZK (interpreted according to `salaryPeriod`).                                                     |
+| `salaryPeriod`           | `"month"`                    | Salary unit for `salaryMin`: `month` (Měsíčně) or `hour` (Za hodinu).                                                |
+| `sortBy`                 | `"time"`                     | Sort order: `time` (newest first) or `distance` (closest first).                                                     |
+| `publishedWithinDays`    | `0`                          | Keep only listings published within the last N days (`0` disables date filtering).                                   |
+| `onlyDirectEmployers`    | `false`                      | Exclude listings posted by staffing/recruiting agencies.                                                             |
+| `excludeKeywords`        | `[]`                         | Case-insensitive keywords to exclude from title or description.                                                      |
+| `includeDetails`         | `false`                      | Fetch full advert detail (plain-text description, job properties). Automatically enabled if `extractContacts: true`. |
+| `extractContacts`        | `false`                      | **GDPR opt-in**: include recruiter name, email, and phone. When `false`, all recruiter PII is redacted.              |
+| `includeCompanyInfo`     | `false`                      | **Opt-in enrichment (extra PPE)**: look up official ARES company metadata (cached per company).                      |
+| `includeEmployerRating`  | `false`                      | **Opt-in enrichment (extra PPE)**: fetch detailed Atmoskop sub-scores (cached per company).                          |
+| `partitionByRegion`      | `false`                      | Split nationwide searches across all 14 Czech regions (`kraje`) to go beyond the 5,050-item query cap.               |
+| `deduplicateAcrossRuns`  | `false`                      | Skip `jobId`s already stored in `deduplicationStoreName` from previous runs.                                         |
+| `deduplicationStoreName` | `"prace-za-rohem-seen-jobs"` | Named Key-Value Store used when `deduplicateAcrossRuns: true`.                                                       |
+| `maxItems`               | `100`                        | Maximum number of normalized job records to return (`1`–`50000`).                                                    |
+| `pageLimit`              | `50`                         | Results per API page (`1`–`50`).                                                                                     |
+| `maxConcurrency`         | `4`                          | Maximum concurrent HTTP requests (`1`–`8`).                                                                          |
+| `requestDelayMs`         | `500`                        | Minimum per-host spacing in milliseconds (`350`–`5000`).                                                             |
+| `proxyConfiguration`     | No proxy                     | Optional proxy configuration (not required for normal polite runs).                                                  |
 
 ### Input Examples
 
@@ -170,11 +170,11 @@ You can search with structured filters (`searchQueries`, `locations`, `regions`)
 
 On Apify Cloud, this Actor uses Pay-Per-Event metering (respecting your run's `maxTotalChargeUsd` limit):
 
-| Event             | When Charged                                                         |
-| :---------------- | :------------------------------------------------------------------- |
-| `actor-start`     | Once when the Actor run starts.                                      |
-| `job-listing`     | Once per normalized job listing saved to the dataset (`includeDetails` does not add extra charges). |
-| `company-info`    | Opt-in (`includeCompanyInfo: true`): once per unique enriched company via ARES (cache hits are free). |
+| Event             | When Charged                                                                                                 |
+| :---------------- | :----------------------------------------------------------------------------------------------------------- |
+| `actor-start`     | Once when the Actor run starts.                                                                              |
+| `job-listing`     | Once per normalized job listing saved to the dataset (`includeDetails` does not add extra charges).          |
+| `company-info`    | Opt-in (`includeCompanyInfo: true`): once per unique enriched company via ARES (cache hits are free).        |
 | `employer-rating` | Opt-in (`includeEmployerRating: true`): once per unique enriched company via Atmoskop (cache hits are free). |
 
 Filtered-out listings, skipped cross-run duplicates, and `RUN_SUMMARY` are never charged.
@@ -182,19 +182,25 @@ Filtered-out listings, skipped cross-run duplicates, and `RUN_SUMMARY` are never
 ## Frequently Asked Questions (FAQs)
 
 ### Why do IT keywords (e.g., `javascript`, `react`) return fewer results than on Jobs.cz?
+
 Práce za Rohem focuses primarily on local, blue-collar, logistics, manufacturing, retail, and service roles across Czechia (~20,700 active listings total). White-collar software engineering listings are a small fraction of its catalog; for broad IT coverage, use the **Jobs.cz Scraper**.
 
 ### What happens if a query has more than 5,050 results?
+
 Práce za Rohem's search backend enforces a hard offset ceiling of `start <= 5000` (5,050 listings at `pageLimit: 50`). This Actor stops cleanly before exceeding `5000`, logs a warning in `RUN_SUMMARY`, and lets you enable `partitionByRegion: true` to split the search across all 14 Czech regions (`kraje`).
 
 ### Are duplicate companies charged multiple times for ARES or Atmoskop enrichments?
+
 No. Both enrichers cache results in memory per normalized company name during the run. If the same employer has 15 job listings in one run, ARES and Atmoskop are each queried and charged at most once.
 
 ### How is personal data (GDPR) handled?
+
 By default (`extractContacts: false`), all recruiter names, emails, phone numbers, and contact details embedded in job descriptions are redacted before saving. Only set `extractContacts: true` if you have a documented legal basis under GDPR.
 
 ### Do I need proxies?
+
 No. The Actor works without proxies using conservative rate limiting (`maxConcurrency: 4`, `requestDelayMs: 500` with jitter) and honors `Retry-After` headers automatically.
 
 ### How do I avoid duplicate listings across scheduled runs?
+
 Enable `deduplicateAcrossRuns: true` and keep a consistent `deduplicationStoreName` (default `prace-za-rohem-seen-jobs`). Previously extracted `jobId`s are persisted in that Key-Value Store and skipped on future runs.
