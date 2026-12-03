@@ -220,6 +220,18 @@ export function runPraceZaRohemScrapeEffect(
 			}
 		};
 
+		if (
+			input.sortBy === 'distance' &&
+			input.locations.length === 0 &&
+			input.regions.length === 0 &&
+			input.startUrls.length === 0 &&
+			!input.partitionByRegion
+		) {
+			addWarningOnce(
+				'sortBy="distance" was requested without locations, regions, or startUrls origin; Práce za Rohem requires a geographic origin to compute distances, so distanceKm will remain null.',
+			);
+		}
+
 		if (input.enablePayPerEvent) {
 			const startCharge = yield* chargeMeter.charge(PZR_PPE_EVENTS.ACTOR_START, 1);
 			if (startCharge.eventChargeLimitReached) {

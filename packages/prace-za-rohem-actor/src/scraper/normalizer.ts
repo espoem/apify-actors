@@ -246,11 +246,48 @@ function inferEducationLevel(
 	return null;
 }
 
+function nonEmptyString(value: string | null | undefined): string | undefined {
+	const trimmed = value?.trim();
+	return trimmed ? trimmed : undefined;
+}
+
 function pickLocation(
 	search?: PzrSearchAdvert | null,
 	detail?: PzrAdvertDetail | null,
 ): PzrRawLocation | null {
-	return detail?.location ?? detail?.locations?.[0] ?? search?.location ?? null;
+	const detailLoc = detail?.location ?? detail?.locations?.[0] ?? null;
+	const searchLoc = search?.location ?? null;
+	if (!detailLoc && !searchLoc) return null;
+	if (!detailLoc) return searchLoc;
+	if (!searchLoc) return detailLoc;
+
+	const detailDistance = parseDistanceKm(detailLoc.distance);
+	const searchDistance = parseDistanceKm(searchLoc.distance);
+	const detailCoords =
+		detailLoc.coords &&
+		parseCoord(detailLoc.coords[0]) !== null &&
+		parseCoord(detailLoc.coords[1]) !== null
+			? detailLoc.coords
+			: undefined;
+	const searchCoords =
+		searchLoc.coords &&
+		parseCoord(searchLoc.coords[0]) !== null &&
+		parseCoord(searchLoc.coords[1]) !== null
+			? searchLoc.coords
+			: undefined;
+
+	return {
+		place: nonEmptyString(detailLoc.place) ?? nonEmptyString(searchLoc.place),
+		'place-detail':
+			nonEmptyString(detailLoc['place-detail']) ?? nonEmptyString(searchLoc['place-detail']),
+		label: nonEmptyString(detailLoc.label) ?? nonEmptyString(searchLoc.label),
+		coords: detailCoords ?? searchCoords,
+		distance: detailDistance ?? searchDistance ?? null,
+		'distance-str':
+			nonEmptyString(detailLoc['distance-str']) ??
+			nonEmptyString(searchLoc['distance-str']) ??
+			null,
+	};
 }
 
 export function normalizePzrJobRecord(options: NormalizePzrJobOptions): PraceZaRohemJobRecord {

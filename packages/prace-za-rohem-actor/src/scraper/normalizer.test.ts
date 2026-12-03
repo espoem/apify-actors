@@ -124,4 +124,54 @@ describe('Práce za Rohem normalizer & PII redaction', () => {
 		expect(record.contactPhones).toEqual(['+420 602 987 654', '+420 777 123 456']);
 		expect(record.descriptionText).toContain('hr@logistikabohemia.cz');
 	});
+
+	it('preserves search.location distance and place fields when detail.location has null/empty values', () => {
+		const detailWithNullDistance: PzrAdvertDetail = {
+			...sampleDetail,
+			location: {
+				place: '',
+				'place-detail': undefined,
+				coords: undefined,
+				distance: null,
+				'distance-str': null,
+			},
+		};
+
+		const merged = normalizePzrJobRecord({
+			search: sampleSearch,
+			detail: detailWithNullDistance,
+			extractContacts: false,
+			scrapedAt: '2026-12-03T10:00:00.000Z',
+		});
+
+		expect(merged.location).toBe('Praha 9');
+		expect(merged.locationDetail).toBe('Horní Počernice, Praha 9');
+		expect(merged.latitude).toBeCloseTo(50.1123, 4);
+		expect(merged.longitude).toBeCloseTo(14.6184, 4);
+		expect(merged.distanceKm).toBe(4.5);
+		expect(merged.distanceLabel).toBe('4,5 km');
+
+		const detailWithStreetAndNullDistance: PzrAdvertDetail = {
+			...sampleDetail,
+			location: {
+				place: 'Praha 9 – Horní Počernice',
+				'place-detail': 'Do Čertous 2622/14, Praha 9',
+				coords: ['50.1125', '14.6190'],
+				distance: null,
+				'distance-str': null,
+			},
+		};
+
+		const enriched = normalizePzrJobRecord({
+			search: sampleSearch,
+			detail: detailWithStreetAndNullDistance,
+			extractContacts: false,
+			scrapedAt: '2026-12-03T10:00:00.000Z',
+		});
+
+		expect(enriched.location).toBe('Praha 9 – Horní Počernice');
+		expect(enriched.locationDetail).toBe('Do Čertous 2622/14, Praha 9');
+		expect(enriched.distanceKm).toBe(4.5);
+		expect(enriched.distanceLabel).toBe('4,5 km');
+	});
 });
