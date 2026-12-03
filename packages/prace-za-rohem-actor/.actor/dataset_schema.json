@@ -54,7 +54,15 @@
 			"expirationLabel": { "type": ["string", "null"], "title": "Expiration Label" },
 			"scrapedAt": { "type": "string", "title": "Scraped At" },
 			"sourceQuery": { "type": ["string", "null"], "title": "Source Query" },
-			"sourceRegion": { "type": ["string", "null"], "title": "Source Region" }
+			"sourceRegion": { "type": ["string", "null"], "title": "Source Region" },
+			"companyIco": { "type": ["string", "null"], "title": "Company IČO (ARES)" },
+			"companyLegalForm": { "type": ["string", "null"], "title": "Company Legal Form (ARES)" },
+			"companyAddress": { "type": ["string", "null"], "title": "Company Address (ARES)" },
+			"companyNace": { "type": ["string", "null"], "title": "Company CZ-NACE (ARES)" },
+			"employerRating": {
+				"type": ["object", "null"],
+				"title": "Detailed Employer Rating (Atmoskop)"
+			}
 		}
 	},
 	"views": {

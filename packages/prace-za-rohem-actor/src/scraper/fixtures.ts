@@ -4,6 +4,7 @@ import type {
 	PzrSearchAdvert,
 	PzrSearchResponse,
 } from './apiClient.ts';
+import { normalizeCompanyCacheKey } from './enrichers.ts';
 
 // Recorded, deterministic Práce za Rohem fixtures mirroring verified live payload shapes (#3).
 export const FIXTURE_PZR_SEARCH_ADVERTS: readonly PzrSearchAdvert[] = [
@@ -198,11 +199,101 @@ export const FIXTURE_PZR_DETAILS: Readonly<Record<string, PzrAdvertDetail>> = {
 	},
 };
 
+export const FIXTURE_ARES_COMPANIES: Readonly<
+	Record<
+		string,
+		{
+			readonly ico: string;
+			readonly obchodniJmeno: string;
+			readonly pravniForma: string;
+			readonly sidlo: { readonly textovaAdresa: string };
+			readonly czNace: readonly string[];
+		}
+	>
+> = {
+	'logistika bohemia s r o': {
+		ico: '27074358',
+		obchodniJmeno: 'Logistika Bohemia s.r.o.',
+		pravniForma: '112',
+		sidlo: { textovaAdresa: 'Do Čertous 2622/14, Horní Počernice, 193 00 Praha 9' },
+		czNace: ['52100', '49410'],
+	},
+	'moravia express a s': {
+		ico: '25568912',
+		obchodniJmeno: 'Moravia Express a.s.',
+		pravniForma: '121',
+		sidlo: { textovaAdresa: 'Tuřanka 1222/115, Slatina, 627 00 Brno' },
+		czNace: ['49410'],
+	},
+	'facility cz s r o': {
+		ico: '28612345',
+		obchodniJmeno: 'Facility CZ s.r.o.',
+		pravniForma: '112',
+		sidlo: { textovaAdresa: 'Hlavní třída 702/102, Poruba, 708 00 Ostrava' },
+		czNace: ['81100'],
+	},
+};
+
+export const FIXTURE_ATMOSKOP_HTML: Readonly<Record<string, string>> = {
+	'/nazory-na-zamestnavatele/10001': `<!doctype html><html lang="cs"><body>
+		<div data-atmoskop-score="84" data-review-count="19">84 %</div>
+		<ul>
+			<li data-subscore-label="Mzda a benefity" data-subscore-value="82">82 %</li>
+			<li data-subscore-label="Pracovní atmosféra" data-subscore-value="88">88 %</li>
+		</ul>
+	</body></html>`,
+	'/nazory-na-zamestnavatele/10002': `<!doctype html><html lang="cs"><body>
+		<div data-atmoskop-score="78" data-review-count="12">78 %</div>
+		<ul>
+			<li data-subscore-label="Mzda a benefity" data-subscore-value="76">76 %</li>
+			<li data-subscore-label="Pracovní atmosféra" data-subscore-value="80">80 %</li>
+		</ul>
+	</body></html>`,
+	'/nazory-na-zamestnavatele/10004': `<!doctype html><html lang="cs"><body>
+		<div data-atmoskop-score="91" data-review-count="44">91 %</div>
+		<ul>
+			<li data-subscore-label="Mzda a benefity" data-subscore-value="90">90 %</li>
+			<li data-subscore-label="Pracovní atmosféra" data-subscore-value="93">93 %</li>
+		</ul>
+	</body></html>`,
+};
+
 export function makeFixturePzrHttpTransport(): PzrHttpTransport {
 	return {
 		dnsLookup: async () => [{ address: '185.10.20.30', family: 4 }],
-		fetchImpl: async (rawUrl: string) => {
+		fetchImpl: async (rawUrl: string, init?: RequestInit) => {
 			const parsed = new URL(rawUrl);
+
+			if (parsed.hostname === 'ares.gov.cz') {
+				let queryName = '';
+				if (typeof init?.body === 'string') {
+					try {
+						const parsedBody = JSON.parse(init.body) as { obchodniJmeno?: string };
+						queryName = parsedBody.obchodniJmeno ?? '';
+					} catch {
+						queryName = '';
+					}
+				}
+				const matched = FIXTURE_ARES_COMPANIES[normalizeCompanyCacheKey(queryName)];
+				return new Response(
+					JSON.stringify({
+						pocetCelkem: matched ? 1 : 0,
+						ekonomickeSubjekty: matched ? [matched] : [],
+					}),
+					{ status: 200, headers: { 'content-type': 'application/json' } },
+				);
+			}
+
+			if (parsed.hostname === 'www.atmoskop.cz' || parsed.hostname === 'atmoskop.cz') {
+				const html = FIXTURE_ATMOSKOP_HTML[parsed.pathname];
+				if (!html) {
+					return new Response('Not found', { status: 404 });
+				}
+				return new Response(html, {
+					status: 200,
+					headers: { 'content-type': 'text/html; charset=utf-8' },
+				});
+			}
 
 			if (parsed.pathname.startsWith('/backend-api/web/adverts/')) {
 				const jobId = decodeURIComponent(parsed.pathname.replace('/backend-api/web/adverts/', ''));

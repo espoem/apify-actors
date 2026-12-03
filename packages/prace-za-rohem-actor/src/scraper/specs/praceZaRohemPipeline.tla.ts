@@ -8,6 +8,7 @@ import {
 	canCommitChargedRecord,
 	canEmitRecruiterPii,
 	canReserveCharge,
+	canReserveEnrichment,
 } from '../invariants.ts';
 
 const MAX_ITEMS = 3;
@@ -20,10 +21,16 @@ let start = 0;
 let regionIndex = 0;
 let partitionByRegion = false;
 let extractContacts = false;
+let includeCompanyInfo = false;
+let includeEmployerRating = false;
+let companyCached = false;
+let ratingCached = false;
 let extracted = 0;
 let pushed = 0;
 let reserved = 0;
 let charged = 0;
+let enrichmentCharged = 0;
+let enrichmentRequests = 0;
 let piiEmitted = 0;
 let limitReached = false;
 let configured = false;
@@ -38,6 +45,14 @@ export function enablePartitioning(): void {
 export function enableContacts(): void {
 	if (!configured) {
 		extractContacts = true;
+		configured = true;
+	}
+}
+
+export function enableEnrichments(): void {
+	if (!configured) {
+		includeCompanyInfo = true;
+		includeEmployerRating = true;
 		configured = true;
 	}
 }
@@ -94,6 +109,48 @@ export function finalizeRecord(): void {
 	}
 }
 
+export function enrichCompany(): void {
+	if (!configured) {
+		return;
+	}
+	if (!canReserveEnrichment(includeCompanyInfo, companyCached, limitReached)) {
+		return;
+	}
+	if (!canReserveCharge(reserved, 1, MAX_CHARGE_CAP)) {
+		limitReached = true;
+		return;
+	}
+	reserved += 1;
+	if (!canCommitChargedRecord(1, false)) {
+		return;
+	}
+	charged += 1;
+	enrichmentCharged += 1;
+	enrichmentRequests += 1;
+	companyCached = true;
+}
+
+export function enrichRating(): void {
+	if (!configured) {
+		return;
+	}
+	if (!canReserveEnrichment(includeEmployerRating, ratingCached, limitReached)) {
+		return;
+	}
+	if (!canReserveCharge(reserved, 1, MAX_CHARGE_CAP)) {
+		limitReached = true;
+		return;
+	}
+	reserved += 1;
+	if (!canCommitChargedRecord(1, false)) {
+		return;
+	}
+	charged += 1;
+	enrichmentCharged += 1;
+	enrichmentRequests += 1;
+	ratingCached = true;
+}
+
 export const invOffsetWithinCeiling = (): boolean => start <= OFFSET_CEILING;
 export const invRegionWithinBounds = (): boolean => regionIndex < MAX_REGIONS;
 export const invNoRegionJumpWithoutOptIn = (): boolean => partitionByRegion || regionIndex === 0;
@@ -101,4 +158,14 @@ export const invNoPiiWithoutOptIn = (): boolean => extractContacts || piiEmitted
 export const invBoundedExtracted = (): boolean => extracted <= MAX_ITEMS;
 export const invNeverReserveOverCap = (): boolean => reserved <= MAX_CHARGE_CAP;
 export const invNeverPushOverChargeCap = (): boolean => pushed <= MAX_CHARGE_CAP;
-export const invPushedEqualsCharged = (): boolean => pushed === charged;
+export const invEnrichmentWithinCap = (): boolean =>
+	enrichmentCharged <= MAX_CHARGE_CAP &&
+	reserved <= MAX_CHARGE_CAP &&
+	pushed + enrichmentCharged <= MAX_CHARGE_CAP;
+export const invNoEnrichmentWithoutOptIn = (): boolean =>
+	includeCompanyInfo ||
+	includeEmployerRating ||
+	(enrichmentCharged === 0 && enrichmentRequests === 0);
+export const invEnrichmentCacheNoExtraCharges = (): boolean =>
+	enrichmentRequests === enrichmentCharged && enrichmentRequests <= 2;
+export const invTotalChargedAccounting = (): boolean => pushed + enrichmentCharged === charged;

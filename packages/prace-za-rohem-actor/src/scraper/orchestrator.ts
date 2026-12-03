@@ -32,6 +32,11 @@ import {
 	type PraceZaRohemScrapeResult,
 } from './contracts.ts';
 import type { ScraperDomainError } from './errors.ts';
+import {
+	PZR_ENRICHMENT_MIN_DELAY_MS,
+	makeAresEnricher,
+	makeAtmoskopEnricher,
+} from './enrichers.ts';
 import { makeFixturePzrHttpTransport } from './fixtures.ts';
 import {
 	PZR_MAX_OFFSET_CEILING,
@@ -108,9 +113,14 @@ export function runPraceZaRohemScrapeEffect(
 	const transport: PzrHttpTransport =
 		options.transport ?? (mode === 'fixture' ? makeFixturePzrHttpTransport() : {});
 
+	const effectiveDelayMs =
+		input.includeCompanyInfo || input.includeEmployerRating
+			? Math.max(PZR_ENRICHMENT_MIN_DELAY_MS, input.requestDelayMs)
+			: input.requestDelayMs;
+
 	const infraLayer = Layer.mergeAll(
 		makeFriendlyRateLimiterLayer({
-			minDelayMs: input.requestDelayMs,
+			minDelayMs: effectiveDelayMs,
 			jitterRatio: 0.25,
 			maxBackoffMs: 120_000,
 			userAgent: PZR_FRIENDLY_USER_AGENT,
@@ -130,6 +140,17 @@ export function runPraceZaRohemScrapeEffect(
 		const rateLimiter = yield* FriendlyRateLimiter;
 		const dedupStore = yield* DeduplicationStore;
 		const chargeMeter = yield* ChargeMeter;
+
+		const aresEnricher = makeAresEnricher({
+			enabled: input.includeCompanyInfo,
+			enablePayPerEvent: input.enablePayPerEvent,
+			transport,
+		});
+		const atmoskopEnricher = makeAtmoskopEnricher({
+			enabled: input.includeEmployerRating,
+			enablePayPerEvent: input.enablePayPerEvent,
+			transport,
+		});
 
 		const runId = randomUUID();
 		const startedAtMs = options.nowMs ?? Date.now();
@@ -176,7 +197,7 @@ export function runPraceZaRohemScrapeEffect(
 			preloadedDetail: PzrAdvertDetail | null,
 			sourceQuery: string | null,
 			sourceRegion: string | null,
-		): Effect.Effect<void, ScraperDomainError, FriendlyRateLimiter> =>
+		): Effect.Effect<void, ScraperDomainError, FriendlyRateLimiter | ChargeMeter> =>
 			Effect.gen(function* () {
 				if (!canAcceptRecord(records.length, input.maxItems, limitReached)) {
 					return;
@@ -236,9 +257,68 @@ export function runPraceZaRohemScrapeEffect(
 				}
 
 				yield* dedupStore.markSeen(jobId);
-				records.push(record);
+
+				let finalRecord: PraceZaRohemJobRecord = record;
+
+				if (input.includeCompanyInfo && record.company) {
+					const aresOutcome = yield* aresEnricher.enrich(record.company).pipe(
+						Effect.catch((err) => {
+							addWarningOnce(`Skipped ARES enrichment for "${record.company}": ${err.message}`);
+							return Effect.succeed({
+								data: null,
+								cached: false,
+								charged: false,
+								limitReached: false,
+							});
+						}),
+					);
+					if (aresOutcome.limitReached) {
+						limitReached = true;
+					}
+					if (aresOutcome.data) {
+						finalRecord = {
+							...finalRecord,
+							companyIco: aresOutcome.data.companyIco,
+							companyLegalForm: aresOutcome.data.companyLegalForm,
+							companyAddress: aresOutcome.data.companyAddress,
+							companyNace: aresOutcome.data.companyNace,
+						};
+					}
+				}
+
+				if (input.includeEmployerRating && record.atmoskop?.url) {
+					const atmoskopOutcome = yield* atmoskopEnricher
+						.enrich({
+							company: record.company,
+							atmoskopUrl: record.atmoskop.url,
+						})
+						.pipe(
+							Effect.catch((err) => {
+								addWarningOnce(
+									`Skipped Atmoskop enrichment for "${record.company}": ${err.message}`,
+								);
+								return Effect.succeed({
+									data: null,
+									cached: false,
+									charged: false,
+									limitReached: false,
+								});
+							}),
+						);
+					if (atmoskopOutcome.limitReached) {
+						limitReached = true;
+					}
+					if (atmoskopOutcome.data) {
+						finalRecord = {
+							...finalRecord,
+							employerRating: atmoskopOutcome.data,
+						};
+					}
+				}
+
+				records.push(finalRecord);
 				if (options.onRecord) {
-					yield* Effect.promise(() => Promise.resolve(options.onRecord?.(record)));
+					yield* Effect.promise(() => Promise.resolve(options.onRecord?.(finalRecord)));
 				}
 				emitProgress();
 			});
@@ -248,7 +328,7 @@ export function runPraceZaRohemScrapeEffect(
 			explicitApiUrl: string | null,
 			sourceQuery: string | null,
 			sourceRegion: string | null,
-		): Effect.Effect<void, ScraperDomainError, FriendlyRateLimiter> =>
+		): Effect.Effect<void, ScraperDomainError, FriendlyRateLimiter | ChargeMeter> =>
 			Effect.gen(function* () {
 				let start = 0;
 				queriesExecuted += 1;

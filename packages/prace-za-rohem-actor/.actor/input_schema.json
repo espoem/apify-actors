@@ -123,13 +123,13 @@
 		"includeCompanyInfo": {
 			"title": "Include ARES Company Info (External Enrichment)",
 			"type": "boolean",
-			"description": "Opt-in External Enrichment (billed separately as Pay-Per-Event 'company-info'): enriches employer IČO, legal form, and NACE from ARES.",
+			"description": "Opt-in External Enrichment (billed separately as Pay-Per-Event 'company-info' once per unique employer): enriches employer IČO, legal form, registered address, and CZ-NACE from official MF ČR ARES REST API with per-company caching.",
 			"default": false
 		},
 		"includeEmployerRating": {
 			"title": "Include Detailed Atmoskop Employer Rating (External Enrichment)",
 			"type": "boolean",
-			"description": "Opt-in External Enrichment (billed separately as Pay-Per-Event 'employer-rating'): fetches extended Atmoskop review metrics beyond the free native summary.",
+			"description": "Opt-in External Enrichment (billed separately as Pay-Per-Event 'employer-rating' once per unique employer/URL): fetches structured Atmoskop detailed sub-scores beyond the free native summary.",
 			"default": false
 		},
 		"partitionByRegion": {

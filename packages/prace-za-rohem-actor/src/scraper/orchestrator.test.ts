@@ -198,4 +198,213 @@ describe('Práce za Rohem orchestrator & SDK barrel', () => {
 		expect(result.records[0]?.jobId).toBe('PZR-390990');
 		expect(result.telemetry.detailsFetched).toBe(1);
 	});
+
+	it('triggers zero ARES/Atmoskop requests and charges by default when enrichments are disabled', async () => {
+		const requestedHosts: string[] = [];
+		const result = await runPraceZaRohemScrape(
+			parsePraceZaRohemInput({
+				includeDetails: false,
+				enablePayPerEvent: true,
+				maxItems: 5,
+			}),
+			{
+				mode: 'live',
+				transport: {
+					dnsLookup: publicDns,
+					fetchImpl: async (url: string) => {
+						requestedHosts.push(new URL(url).hostname);
+						return new Response(
+							JSON.stringify({
+								adverts: [
+									{
+										id: 'PZR-1',
+										title: 'Skladník',
+										company: 'Logistika Bohemia s.r.o.',
+										atmoskop: {
+											employer_satisfaction: 84,
+											number_of_reviews: 19,
+											stars: 4.2,
+											url: 'https://www.atmoskop.cz/nazory-na-zamestnavatele/10001',
+										},
+									},
+								],
+								adverts_count: 1,
+								numFound: 1,
+							}),
+							{ status: 200 },
+						);
+					},
+				},
+				sleepImpl: async () => undefined,
+			},
+		);
+
+		expect(requestedHosts).toEqual(['www.pracezarohem.cz']);
+		expect(result.records[0]?.companyIco).toBeUndefined();
+		expect(result.records[0]?.employerRating).toBeUndefined();
+		expect(result.telemetry.ppe.events[PZR_PPE_EVENTS.COMPANY_INFO]).toBeUndefined();
+		expect(result.telemetry.ppe.events[PZR_PPE_EVENTS.EMPLOYER_RATING]).toBeUndefined();
+	});
+
+	it('enriches ARES + Atmoskop with per-company cache deduplication (0 repeat calls/charges for duplicate employers)', async () => {
+		let aresCalls = 0;
+		let atmoskopCalls = 0;
+
+		const result = await runPraceZaRohemScrape(
+			parsePraceZaRohemInput({
+				includeDetails: false,
+				includeCompanyInfo: true,
+				includeEmployerRating: true,
+				enablePayPerEvent: true,
+				maxItems: 5,
+			}),
+			{
+				mode: 'live',
+				transport: {
+					dnsLookup: publicDns,
+					fetchImpl: async (url: string) => {
+						const host = new URL(url).hostname;
+						if (host === 'ares.gov.cz') {
+							aresCalls += 1;
+							return new Response(
+								JSON.stringify({
+									pocetCelkem: 1,
+									ekonomickeSubjekty: [
+										{
+											ico: '27074358',
+											obchodniJmeno: 'Logistika Bohemia s.r.o.',
+											pravniForma: '112',
+											sidlo: { textovaAdresa: 'Do Čertous 2622/14, Praha 9' },
+											czNace: ['52100'],
+										},
+									],
+								}),
+								{ status: 200 },
+							);
+						}
+						if (host === 'www.atmoskop.cz' || host === 'atmoskop.cz') {
+							atmoskopCalls += 1;
+							return new Response(
+								`<div data-atmoskop-score="84" data-review-count="19">84%</div>
+								<ul><li data-subscore-label="Mzda a benefity" data-subscore-value="82">82%</li></ul>`,
+								{ status: 200 },
+							);
+						}
+						return new Response(
+							JSON.stringify({
+								adverts: [
+									{
+										id: 'PZR-DUP-1',
+										title: 'Skladník 1',
+										company: 'Logistika Bohemia s.r.o.',
+										atmoskop: {
+											employer_satisfaction: 84,
+											number_of_reviews: 19,
+											stars: 4.2,
+											url: 'https://www.atmoskop.cz/nazory-na-zamestnavatele/10001',
+										},
+									},
+									{
+										id: 'PZR-DUP-2',
+										title: 'Skladník 2',
+										company: 'LOGISTIKA BOHEMIA S.R.O.',
+										atmoskop: {
+											employer_satisfaction: 84,
+											number_of_reviews: 19,
+											stars: 4.2,
+											url: 'https://atmoskop.cz/nazory-na-zamestnavatele/10001/',
+										},
+									},
+								],
+								adverts_count: 2,
+								numFound: 2,
+							}),
+							{ status: 200 },
+						);
+					},
+				},
+				sleepImpl: async () => undefined,
+			},
+		);
+
+		expect(result.records).toHaveLength(2);
+		expect(aresCalls).toBe(1);
+		expect(atmoskopCalls).toBe(1);
+		expect(result.records[0]?.companyIco).toBe('27074358');
+		expect(result.records[1]?.companyIco).toBe('27074358');
+		expect(result.records[0]?.employerRating?.subScores).toEqual({ 'Mzda a benefity': 82 });
+		expect(result.records[1]?.employerRating?.subScores).toEqual({ 'Mzda a benefity': 82 });
+		expect(result.telemetry.ppe.events[PZR_PPE_EVENTS.COMPANY_INFO]).toBe(1);
+		expect(result.telemetry.ppe.events[PZR_PPE_EVENTS.EMPLOYER_RATING]).toBe(1);
+	});
+
+	it('halts enrichments gracefully when PPE charge cap is exhausted and skips unallowlisted Atmoskop hosts', async () => {
+		let evilCalls = 0;
+		const capped = await runPraceZaRohemScrape(
+			parsePraceZaRohemInput({
+				includeDetails: false,
+				includeCompanyInfo: true,
+				includeEmployerRating: true,
+				enablePayPerEvent: true,
+				maxItems: 5,
+			}),
+			{
+				mode: 'fixture',
+				maxChargeEventsCap: 2, // 1 actor-start + 1 job-listing -> 0 left for enrichments
+				sleepImpl: async () => undefined,
+			},
+		);
+
+		expect(capped.records).toHaveLength(1);
+		expect(capped.records[0]?.companyIco).toBeUndefined();
+		expect(capped.records[0]?.employerRating).toBeUndefined();
+		expect(capped.telemetry.ppe.limitReached).toBe(true);
+		expect(capped.telemetry.ppe.events[PZR_PPE_EVENTS.COMPANY_INFO]).toBeUndefined();
+		expect(capped.telemetry.ppe.events[PZR_PPE_EVENTS.EMPLOYER_RATING]).toBeUndefined();
+
+		const ssrfChecked = await runPraceZaRohemScrape(
+			parsePraceZaRohemInput({
+				includeDetails: false,
+				includeEmployerRating: true,
+				enablePayPerEvent: true,
+				maxItems: 2,
+			}),
+			{
+				mode: 'live',
+				transport: {
+					dnsLookup: publicDns,
+					fetchImpl: async (url: string) => {
+						const host = new URL(url).hostname;
+						if (host !== 'www.pracezarohem.cz') {
+							evilCalls += 1;
+						}
+						return new Response(
+							JSON.stringify({
+								adverts: [
+									{
+										id: 'PZR-EVIL-1',
+										title: 'Operátor',
+										company: 'Evil Link s.r.o.',
+										atmoskop: {
+											url: 'https://evil.example/phish',
+										},
+									},
+								],
+								adverts_count: 1,
+								numFound: 1,
+							}),
+							{ status: 200 },
+						);
+					},
+				},
+				sleepImpl: async () => undefined,
+			},
+		);
+
+		expect(evilCalls).toBe(0);
+		expect(ssrfChecked.records).toHaveLength(1);
+		expect(ssrfChecked.records[0]?.employerRating).toBeUndefined();
+		expect(ssrfChecked.telemetry.ppe.events[PZR_PPE_EVENTS.EMPLOYER_RATING]).toBeUndefined();
+		expect(ssrfChecked.telemetry.warnings.some((w) => w.includes('Atmoskop'))).toBe(true);
+	});
 });

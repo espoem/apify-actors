@@ -122,6 +122,15 @@ export const PraceZaRohemAtmoskopSummarySchema = Schema.Struct({
 
 export type PraceZaRohemAtmoskopSummary = typeof PraceZaRohemAtmoskopSummarySchema.Type;
 
+export const PraceZaRohemEmployerRatingSchema = Schema.Struct({
+	url: Schema.String,
+	overallScore: Schema.NullOr(Schema.Number),
+	reviewCount: Schema.NullOr(Schema.Number),
+	subScores: Schema.Record(Schema.String, Schema.Number),
+});
+
+export type PraceZaRohemEmployerRating = typeof PraceZaRohemEmployerRatingSchema.Type;
+
 export const PraceZaRohemJobRecordSchema = Schema.Struct({
 	jobId: Schema.String,
 	url: Schema.String,
@@ -162,6 +171,11 @@ export const PraceZaRohemJobRecordSchema = Schema.Struct({
 	scrapedAt: Schema.String,
 	sourceQuery: Schema.NullOr(Schema.String),
 	sourceRegion: Schema.NullOr(Schema.String),
+	companyIco: Schema.optional(Schema.NullOr(Schema.String)),
+	companyLegalForm: Schema.optional(Schema.NullOr(Schema.String)),
+	companyAddress: Schema.optional(Schema.NullOr(Schema.String)),
+	companyNace: Schema.optional(Schema.NullOr(Schema.String)),
+	employerRating: Schema.optional(Schema.NullOr(PraceZaRohemEmployerRatingSchema)),
 });
 
 export type PraceZaRohemJobRecord = typeof PraceZaRohemJobRecordSchema.Type;

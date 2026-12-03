@@ -14,6 +14,7 @@ import {
 	canCommitChargedRecord,
 	canEmitRecruiterPii,
 	canReserveCharge,
+	canReserveEnrichment,
 } from './invariants.ts';
 import { Effect } from 'effect';
 
@@ -96,5 +97,10 @@ describe('Práce za Rohem contracts & invariants', () => {
 		expect(canAcceptRecord(5, 10, false)).toBe(true);
 		expect(canReserveCharge(1, 1, 2)).toBe(true);
 		expect(canCommitChargedRecord(1, false)).toBe(true);
+
+		expect(canReserveEnrichment(false, false, false)).toBe(false);
+		expect(canReserveEnrichment(true, true, false)).toBe(false);
+		expect(canReserveEnrichment(true, false, true)).toBe(false);
+		expect(canReserveEnrichment(true, false, false)).toBe(true);
 	});
 });

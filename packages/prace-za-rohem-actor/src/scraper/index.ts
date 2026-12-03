@@ -3,6 +3,7 @@ export {
 	DEFAULT_PZR_ACTOR_INPUT,
 	PZR_PPE_EVENTS,
 	PraceZaRohemAtmoskopSummarySchema,
+	PraceZaRohemEmployerRatingSchema,
 	PraceZaRohemJobRecordSchema,
 	PzrEducationLevelSchema,
 	PzrEmploymentTypeSchema,
@@ -17,6 +18,7 @@ export {
 	type PpeChargeLedger,
 	type PraceZaRohemActorInput,
 	type PraceZaRohemAtmoskopSummary,
+	type PraceZaRohemEmployerRating,
 	type PraceZaRohemJobRecord,
 	type PraceZaRohemRunTelemetrySummary,
 	type PraceZaRohemScrapeResult,
@@ -51,6 +53,7 @@ export {
 	canEmitRecruiterPii,
 	canFollowRedirectHop,
 	canReserveCharge,
+	canReserveEnrichment,
 	isWithinResponseSizeLimit,
 } from './invariants.ts';
 
@@ -127,6 +130,26 @@ export {
 } from './normalizer.ts';
 
 export {
+	ARES_HOST_ALLOWLIST,
+	ARES_SEARCH_ENDPOINT,
+	ARES_SECURITY_POLICY,
+	ATMOSKOP_HOST_ALLOWLIST,
+	ATMOSKOP_SECURITY_POLICY,
+	PZR_ENRICHMENT_MIN_DELAY_MS,
+	makeAresEnricher,
+	makeAtmoskopEnricher,
+	normalizeCompanyCacheKey,
+	parseAtmoskopDetailHtml,
+	type AresCompanyInfo,
+	type AresEnricher,
+	type AtmoskopEnricher,
+	type EnricherOptions,
+	type EnrichmentOutcome,
+} from './enrichers.ts';
+
+export {
+	FIXTURE_ARES_COMPANIES,
+	FIXTURE_ATMOSKOP_HTML,
 	FIXTURE_PZR_DETAILS,
 	FIXTURE_PZR_SEARCH_ADVERTS,
 	makeFixturePzrHttpTransport,

@@ -56,3 +56,11 @@ export function canAdvanceRegion(
 export function canEmitRecruiterPii(extractContacts: boolean): boolean {
 	return extractContacts;
 }
+
+export function canReserveEnrichment(
+	enabled: boolean,
+	isCacheHit: boolean,
+	limitReached: boolean,
+): boolean {
+	return enabled && !isCacheHit && !limitReached;
+}
