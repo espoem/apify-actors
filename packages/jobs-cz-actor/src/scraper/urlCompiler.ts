@@ -222,10 +222,6 @@ function buildSingleSearchUrl(
 	if (locationSlug) pathSegments.push(locationSlug);
 	if (categorySlug) pathSegments.push(categorySlug);
 
-	if (input.workModes.length === 1 && input.workModes[0] === 'remote') {
-		pathSegments.push(language === 'en' ? 'remote' : 'z-domova');
-	}
-
 	const url = new URL(`https://www.jobs.cz${pathSegments.join('/')}/`);
 
 	if (language === 'en' && !useEnglishPortal) {
@@ -248,10 +244,12 @@ function buildSingleSearchUrl(
 		url.searchParams.append('employment[]', EMPLOYMENT_QUERY_MAP[emp]);
 	}
 
-	if (input.workModes.includes('remote')) {
-		url.searchParams.set('work-mode', 'remote');
-	} else if (input.workModes.includes('hybrid')) {
-		url.searchParams.set('work-mode', 'hybrid');
+	if (input.workModes.length === 1) {
+		if (input.workModes[0] === 'remote') {
+			url.searchParams.set('arrangement', 'work-mostly-from-home');
+		} else if (input.workModes[0] === 'hybrid') {
+			url.searchParams.set('arrangement', 'partial-work-from-home');
+		}
 	}
 
 	if (input.educationLevel !== 'any') {
