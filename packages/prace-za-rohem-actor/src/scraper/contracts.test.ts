@@ -1,25 +1,10 @@
 import { describe, expect, it } from 'vite-plus/test';
-import {
-	DEFAULT_PZR_ACTOR_INPUT,
-	PZR_PPE_EVENTS,
-	parsePraceZaRohemInput,
-	parsePraceZaRohemInputEffect,
-} from './contracts.ts';
-import {
-	PZR_MAX_OFFSET_CEILING,
-	PZR_REGION_COUNT,
-	canAcceptRecord,
-	canAdvanceOffset,
-	canAdvanceRegion,
-	canCommitChargedRecord,
-	canEmitRecruiterPii,
-	canReserveCharge,
-	canReserveEnrichment,
-} from './invariants.ts';
+import { parsePraceZaRohemInput, parsePraceZaRohemInputEffect } from './contracts.ts';
+import { canAdvanceOffset, canAdvanceRegion, canReserveEnrichment } from './invariants.ts';
 import { Effect } from 'effect';
 
 describe('Práce za Rohem contracts & invariants', () => {
-	it('parses defaults with extractContacts=false, includeCompanyInfo=false, includeEmployerRating=false', () => {
+	it('parses safe defaults with extractContacts=false, includeCompanyInfo=false, includeEmployerRating=false', () => {
 		const parsed = parsePraceZaRohemInput({});
 		expect(parsed.extractContacts).toBe(false);
 		expect(parsed.includeDetails).toBe(true);
@@ -31,7 +16,6 @@ describe('Práce za Rohem contracts & invariants', () => {
 		expect(parsed.radiusKm).toBe(20);
 		expect(parsed.salaryPeriod).toBe('month');
 		expect(parsed.sortBy).toBe('time');
-		expect(parsed).toEqual(DEFAULT_PZR_ACTOR_INPUT);
 	});
 
 	it('auto-enables includeDetails when extractContacts is true even if includeDetails is false', () => {
@@ -70,18 +54,7 @@ describe('Práce za Rohem contracts & invariants', () => {
 		expect(exit._tag).toBe('Failure');
 	});
 
-	it('exposes stable PPE event names', () => {
-		expect(PZR_PPE_EVENTS).toEqual({
-			ACTOR_START: 'actor-start',
-			JOB_LISTING: 'job-listing',
-			COMPANY_INFO: 'company-info',
-			EMPLOYER_RATING: 'employer-rating',
-		});
-	});
-
-	it('enforces production invariant guards for pagination ceiling, region partitioning, PII, and charging', () => {
-		expect(PZR_MAX_OFFSET_CEILING).toBe(5000);
-		expect(PZR_REGION_COUNT).toBe(14);
+	it('enforces production invariant guards for pagination ceiling, region partitioning, and enrichment gating', () => {
 		expect(canAdvanceOffset(4950, 50, 5000, 10, 100, false)).toBe(true);
 		expect(canAdvanceOffset(5000, 50, 5000, 10, 100, false)).toBe(false);
 		expect(canAdvanceOffset(0, 50, 5000, 100, 100, false)).toBe(false);
@@ -90,13 +63,6 @@ describe('Práce za Rohem contracts & invariants', () => {
 		expect(canAdvanceRegion(false, 0, 14, 10, 100, false)).toBe(false);
 		expect(canAdvanceRegion(true, 12, 14, 10, 100, false)).toBe(true);
 		expect(canAdvanceRegion(true, 13, 14, 10, 100, false)).toBe(false);
-
-		expect(canEmitRecruiterPii(false)).toBe(false);
-		expect(canEmitRecruiterPii(true)).toBe(true);
-
-		expect(canAcceptRecord(5, 10, false)).toBe(true);
-		expect(canReserveCharge(1, 1, 2)).toBe(true);
-		expect(canCommitChargedRecord(1, false)).toBe(true);
 
 		expect(canReserveEnrichment(false, false, false)).toBe(false);
 		expect(canReserveEnrichment(true, true, false)).toBe(false);

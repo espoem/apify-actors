@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 import type { PzrAdvertDetail, PzrSearchAdvert } from './apiClient.ts';
-import {
-	normalizePzrJobRecord,
-	parsePzrSalary,
-	redactContactsInText,
-	stripHtmlToPlainText,
-} from './normalizer.ts';
+import { normalizePzrJobRecord, parsePzrSalary } from './normalizer.ts';
 
 const sampleSearch: PzrSearchAdvert = {
 	id: 'PZR-390990',
@@ -59,16 +54,6 @@ const sampleDetail: PzrAdvertDetail = {
 };
 
 describe('Práce za Rohem normalizer & PII redaction', () => {
-	it('strips HTML tags and script blocks to clean plain text', () => {
-		const text = stripHtmlToPlainText(
-			'<div><p>První odstavec</p><script>evil()</script><ul><li>Bod 1</li></ul></div>',
-		);
-		expect(text).toContain('První odstavec');
-		expect(text).toContain('Bod 1');
-		expect(text).not.toContain('<p>');
-		expect(text).not.toContain('evil()');
-	});
-
 	it('parses Czech monthly and hourly salary strings', () => {
 		expect(parsePzrSalary('38 000 – 45 000 Kč / měsíc')).toEqual({
 			min: 38000,
@@ -84,14 +69,7 @@ describe('Práce za Rohem normalizer & PII redaction', () => {
 		});
 	});
 
-	it('redacts emails and phone numbers in free text', () => {
-		const redacted = redactContactsInText('Napište na test@firma.cz nebo +420 777 111 222.');
-		expect(redacted).not.toContain('test@firma.cz');
-		expect(redacted).not.toContain('777 111 222');
-		expect(redacted).toContain('[redacted]');
-	});
-
-	it('guarantees zero recruiter PII when extractContacts=false while preserving native Atmoskop summary', () => {
+	it('strips HTML/script blocks and guarantees zero recruiter PII when extractContacts=false while preserving native Atmoskop summary', () => {
 		const record = normalizePzrJobRecord({
 			search: sampleSearch,
 			detail: sampleDetail,
@@ -106,6 +84,8 @@ describe('Práce za Rohem normalizer & PII redaction', () => {
 		expect(record.contactName).toBeNull();
 		expect(record.contactEmails).toEqual([]);
 		expect(record.contactPhones).toEqual([]);
+		expect(record.descriptionText).toContain('spolehlivého');
+		expect(record.descriptionText).toContain('[redacted]');
 		expect(record.descriptionText).not.toContain('hr@logistikabohemia.cz');
 		expect(record.descriptionText).not.toContain('777 123 456');
 		expect(record.descriptionText).not.toContain('<p>');

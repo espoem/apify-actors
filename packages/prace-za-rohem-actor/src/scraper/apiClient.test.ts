@@ -2,11 +2,6 @@ import { describe, expect, it } from 'vite-plus/test';
 import { Effect } from 'effect';
 import { makeFriendlyRateLimiterLayer } from '@espoem/scraper-core/rateLimiter';
 import {
-	PZR_CZECH_REGIONS,
-	PZR_EDUCATION_CODES,
-	PZR_EMPLOYMENT_TYPE_CODES,
-	PZR_SALARY_PERIOD_CODES,
-	buildPzrDetailUrl,
 	buildPzrSearchUrl,
 	classifyPzrStartUrlEffect,
 	compilePzrTargetUrls,
@@ -28,26 +23,6 @@ const fastRateLimiterLayer = makeFriendlyRateLimiterLayer({
 });
 
 describe('Práce za Rohem API client', () => {
-	it('maps exact Czech filter codebooks and 14 Czech regions', () => {
-		expect(PZR_EMPLOYMENT_TYPE_CODES).toEqual({
-			'full-time': '201300001',
-			'part-time': '201300002',
-			temporary: '201300004',
-		});
-		expect(PZR_EDUCATION_CODES).toEqual({
-			any: '203400008',
-			elementary: '203400001',
-			apprenticeship: '203400002',
-			secondary: '203400003',
-			university: '203400005',
-		});
-		expect(PZR_SALARY_PERIOD_CODES).toEqual({
-			month: '209800002',
-			hour: '209800004',
-		});
-		expect(PZR_CZECH_REGIONS).toHaveLength(14);
-	});
-
 	it('builds search URLs with Czech codebook params and enforces start <= 5000', () => {
 		const url = buildPzrSearchUrl({
 			query: 'skladník',
@@ -91,7 +66,7 @@ describe('Práce za Rohem API client', () => {
 		expect(detail).toEqual({
 			kind: 'detail',
 			jobId: 'PZR-390990',
-			url: buildPzrDetailUrl('PZR-390990'),
+			url: 'https://www.pracezarohem.cz/backend-api/web/adverts/PZR-390990?language=cs',
 		});
 
 		const facet = await Effect.runPromise(

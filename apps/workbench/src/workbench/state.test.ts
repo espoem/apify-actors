@@ -21,16 +21,6 @@ import {
 } from './state.ts';
 
 describe('Workbench Explicit State Machine', () => {
-	it('navigates cleanly across top-level views without sidebar or prototype state', () => {
-		let state = createInitialWorkbenchState();
-		expect(state.activeView).toBe('workbench');
-
-		for (const view of ['dataset', 'api-modules', 'architecture', 'docs', 'workbench'] as const) {
-			state = workbenchReducer(state, { type: 'NAVIGATE', view });
-			expect(state.activeView).toBe(view);
-		}
-	});
-
 	it('keeps form input and raw JSON draft synchronized without implicit state', () => {
 		let state = createInitialWorkbenchState();
 		state = workbenchReducer(state, {

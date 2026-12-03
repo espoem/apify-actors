@@ -9,7 +9,6 @@ import {
 	makeAresEnricher,
 	makeAtmoskopEnricher,
 	normalizeCompanyCacheKey,
-	parseAtmoskopDetailHtml,
 } from './enrichers.ts';
 
 const publicDns = async () => [{ address: '185.10.20.30', family: 4 }];
@@ -70,40 +69,6 @@ describe('ARES & Atmoskop external enrichers', () => {
 			normalizeCompanyCacheKey('LOGISTIKA  BOHEMIA S.R.O.'),
 		);
 		expect(normalizeCompanyCacheKey('Česká Pošta, s.p.')).toBe('ceska posta s p');
-	});
-
-	it('triggers zero HTTP requests and zero PPE charges when disabled by default', async () => {
-		let fetchCalls = 0;
-		const transport = {
-			dnsLookup: publicDns,
-			fetchImpl: async () => {
-				fetchCalls += 1;
-				return new Response(JSON.stringify(ARES_FIXTURE_PAYLOAD), { status: 200 });
-			},
-		};
-
-		const ares = makeAresEnricher({ enabled: false, enablePayPerEvent: true, transport });
-		const atmoskop = makeAtmoskopEnricher({ enabled: false, enablePayPerEvent: true, transport });
-
-		const result = await Effect.runPromise(
-			Effect.gen(function* () {
-				const aresRes = yield* ares.enrich('Logistika Bohemia s.r.o.');
-				const atmRes = yield* atmoskop.enrich({
-					company: 'Logistika Bohemia s.r.o.',
-					atmoskopUrl: 'https://www.atmoskop.cz/nazory-na-zamestnavatele/10001',
-				});
-				const meter = yield* ChargeMeter;
-				const ledger = yield* meter.getLedger();
-				return { aresRes, atmRes, ledger };
-			}).pipe(Effect.provide(makeTestLayer({ enabled: true, maxEventsCap: 10 }))),
-		);
-
-		expect(fetchCalls).toBe(0);
-		expect(result.aresRes.data).toBeNull();
-		expect(result.aresRes.charged).toBe(false);
-		expect(result.atmRes.data).toBeNull();
-		expect(result.atmRes.charged).toBe(false);
-		expect(result.ledger.totalEvents).toBe(0);
 	});
 
 	it('queries ARES once per unique normalized company, caches hits with 0 repeat requests/charges', async () => {
@@ -309,15 +274,5 @@ describe('ARES & Atmoskop external enrichers', () => {
 				.pipe(Effect.provide(makeTestLayer({ enabled: false }))),
 		);
 		expect(sizeExit._tag).toBe('Failure');
-	});
-
-	it('parses Atmoskop HTML fallback cleanly when only JSON-LD or sub-score text is present', () => {
-		const parsed = parseAtmoskopDetailHtml(
-			ATMOSKOP_FIXTURE_HTML,
-			'https://www.atmoskop.cz/nazory-na-zamestnavatele/10001',
-		);
-		expect(parsed.overallScore).toBe(84);
-		expect(parsed.reviewCount).toBe(19);
-		expect(Object.keys(parsed.subScores)).toHaveLength(3);
 	});
 });

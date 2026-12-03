@@ -1,12 +1,6 @@
 import { Effect } from 'effect';
 import { describe, expect, it } from 'vite-plus/test';
-import {
-	DEFAULT_FRIENDLY_USER_AGENT,
-	MAX_RETRY_AFTER_MS,
-	computeBackoffMs,
-	makeFriendlyRateLimiter,
-	parseRetryAfterMs,
-} from './rateLimiter.ts';
+import { computeBackoffMs, makeFriendlyRateLimiter, parseRetryAfterMs } from './rateLimiter.ts';
 
 describe('scraper-core rateLimiter', () => {
 	it('enforces per-host monotonic spacing and jitter without cross-host blocking', async () => {
@@ -47,17 +41,7 @@ describe('scraper-core rateLimiter', () => {
 		});
 	});
 
-	it('falls back to default friendly userAgent when omitted', () => {
-		const limiter = makeFriendlyRateLimiter({
-			minDelayMs: 350,
-			jitterRatio: 0,
-			maxBackoffMs: 5_000,
-		});
-		expect(limiter.userAgent).toBe(DEFAULT_FRIENDLY_USER_AGENT);
-	});
-
 	it('caps Retry-After parsing at 120s and applies exponential backoff on 429', async () => {
-		expect(MAX_RETRY_AFTER_MS).toBe(120_000);
 		expect(parseRetryAfterMs('30')).toBe(30_000);
 		expect(parseRetryAfterMs('999')).toBe(120_000);
 

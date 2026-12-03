@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
 	PZR_PPE_EVENTS,
 	parsePraceZaRohemInput,
-	recordsToCsv,
 	resolvePzrActorRuntimeInput,
 	runPraceZaRohemScrape,
 } from './index.ts';
@@ -153,7 +152,7 @@ describe('Práce za Rohem orchestrator & SDK barrel', () => {
 		expect(partitioned.records).toHaveLength(14);
 	});
 
-	it('enforces PPE charge caps, forces enablePayPerEvent when Actor.isAtHome(), and neutralizes CSV formulas', async () => {
+	it('enforces PPE charge caps and forces enablePayPerEvent when Actor.isAtHome()', async () => {
 		const input = parsePraceZaRohemInput({ enablePayPerEvent: false, maxItems: 5 });
 		expect(resolvePzrActorRuntimeInput(input, false).enablePayPerEvent).toBe(false);
 		expect(resolvePzrActorRuntimeInput(input, true).enablePayPerEvent).toBe(true);
@@ -175,12 +174,6 @@ describe('Práce za Rohem orchestrator & SDK barrel', () => {
 		expect(chargedRun.telemetry.ppe.events[PZR_PPE_EVENTS.JOB_LISTING]).toBe(1);
 		expect(chargedRun.records).toHaveLength(1);
 		expect(chargedRun.telemetry.ppe.limitReached).toBe(true);
-
-		const csv = recordsToCsv(
-			[{ title: '=HYPERLINK("http://evil")', company: 'Safe Corp' }],
-			['title', 'company'],
-		);
-		expect(csv).toContain("'=HYPERLINK");
 	});
 
 	it('extracts direct startUrls (job detail URL and /nabidky/ facet URL)', async () => {

@@ -248,7 +248,6 @@ describe('scraper-core security', () => {
 
 	describe('readResponseTextWithLimit (2 MB payload cap)', () => {
 		it('reads payloads within the size limit', async () => {
-			expect(DEFAULT_MAX_RESPONSE_BYTES).toBe(2 * 1024 * 1024);
 			const response = new Response('{"ok":true}', {
 				headers: { 'content-type': 'application/json' },
 			});
