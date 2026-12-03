@@ -308,13 +308,37 @@ export function makeFixturePzrHttpTransport(): PzrHttpTransport {
 			}
 
 			if (parsed.pathname === '/backend-api/web/address/autocomplete') {
-				return new Response(
-					JSON.stringify([
-						{ label: 'Praha', lat: 50.0755, lon: 14.4378 },
-						{ label: 'Brno', lat: 49.1951, lon: 16.6068 },
-					]),
-					{ status: 200, headers: { 'content-type': 'application/json' } },
-				);
+				const text = (parsed.searchParams.get('text') ?? '').trim().toLowerCase();
+				const suggestions = [
+					{
+						label: 'Praha, Hlavní město Praha',
+						city: 'Praha',
+						coords: [50.0755, 14.4378],
+						addressType: 'city',
+					},
+					{
+						label: 'Brno, okres Brno-město',
+						city: 'Brno',
+						coords: [49.1951, 16.6068],
+						addressType: 'city',
+					},
+					{
+						label: 'Ostrava, okres Ostrava-město',
+						city: 'Ostrava',
+						coords: [49.8209, 18.2625],
+						addressType: 'city',
+					},
+				];
+				const matched = text
+					? suggestions.filter(
+							(item) =>
+								item.city.toLowerCase().includes(text) || item.label.toLowerCase().includes(text),
+						)
+					: suggestions;
+				return new Response(JSON.stringify(matched), {
+					status: 200,
+					headers: { 'content-type': 'application/json' },
+				});
 			}
 
 			if (parsed.pathname === '/backend-api/search/for_web_gis_navigator') {

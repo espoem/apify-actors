@@ -40,8 +40,10 @@ describe('Práce za Rohem API client', () => {
 		expect(parsed.origin).toBe('https://www.pracezarohem.cz');
 		expect(parsed.pathname).toBe('/backend-api/web/search/for_web');
 		expect(parsed.searchParams.get('language')).toBe('cs');
-		expect(parsed.searchParams.get('q')).toBe('skladník');
-		expect(parsed.searchParams.get('locality')).toBe('Praha');
+		expect(parsed.searchParams.get('keywords')).toBe('skladník');
+		expect(parsed.searchParams.get('prettyUrl')).toBe('@50.0755,14.4378');
+		expect(parsed.searchParams.get('q')).toBeNull();
+		expect(parsed.searchParams.get('locality')).toBeNull();
 		expect(parsed.searchParams.get('radius')).toBe('25');
 		expect(parsed.searchParams.get('employmentTypes')).toBe('201300001|201300004');
 		expect(parsed.searchParams.get('education')).toBe('203400003');

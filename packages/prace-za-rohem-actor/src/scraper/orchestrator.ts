@@ -16,9 +16,12 @@ import {
 	PZR_CZECH_REGIONS,
 	classifyPzrStartUrlEffect,
 	compilePzrTargetUrls,
+	extractAutocompleteCoords,
 	fetchPzrAdvertDetailEffect,
+	fetchPzrAutocompleteEffect,
 	fetchPzrSearchPageByUrlEffect,
 	fetchPzrSearchPageEffect,
+	parseCoordinateLocation,
 	resolveCzechRegion,
 	type PzrAdvertDetail,
 	type PzrHttpTransport,
@@ -499,13 +502,70 @@ export function runPraceZaRohemScrapeEffect(
 				}
 			} else {
 				const locations = input.locations.length > 0 ? input.locations : [''];
+				const resolvedCoordsCache = new Map<
+					string,
+					{ readonly lat: number; readonly lon: number } | null
+				>();
+
+				const resolveLocationCoords = (
+					rawLocation: string,
+				): Effect.Effect<
+					{ readonly lat: number; readonly lon: number } | null,
+					ScraperDomainError,
+					FriendlyRateLimiter
+				> =>
+					Effect.gen(function* () {
+						const trimmed = rawLocation.trim();
+						if (!trimmed) return null;
+						const cacheKey = trimmed.toLowerCase();
+						if (resolvedCoordsCache.has(cacheKey)) {
+							return resolvedCoordsCache.get(cacheKey) ?? null;
+						}
+
+						const directCoords = parseCoordinateLocation(trimmed);
+						if (directCoords) {
+							resolvedCoordsCache.set(cacheKey, directCoords);
+							return directCoords;
+						}
+
+						const suggestions = yield* fetchPzrAutocompleteEffect(trimmed, transport).pipe(
+							Effect.catch((err) => {
+								addWarningOnce(
+									`Failed to geocode location "${trimmed}" via autocomplete: ${err.message}`,
+								);
+								return Effect.succeed([]);
+							}),
+						);
+						const coords = extractAutocompleteCoords(suggestions[0]);
+						if (coords) {
+							resolvedCoordsCache.set(cacheKey, coords);
+							return coords;
+						}
+
+						const matchedRegion = resolveCzechRegion(trimmed);
+						if (matchedRegion) {
+							const fallback = { lat: matchedRegion.lat, lon: matchedRegion.lon };
+							resolvedCoordsCache.set(cacheKey, fallback);
+							return fallback;
+						}
+
+						addWarningOnce(
+							`Could not resolve coordinates for location "${trimmed}"; falling back to raw prettyUrl.`,
+						);
+						resolvedCoordsCache.set(cacheKey, null);
+						return null;
+					});
+
 				for (const query of queries) {
 					for (const location of locations) {
 						if (!canAcceptRecord(records.length, input.maxItems, limitReached)) break;
+						const coords = location ? yield* resolveLocationCoords(location) : null;
 						yield* runPaginatedSearch(
 							{
 								query: query || undefined,
-								location: location || undefined,
+								location: coords ? undefined : location || undefined,
+								lat: coords?.lat,
+								lon: coords?.lon,
 								radiusKm: location ? input.radiusKm : undefined,
 								employmentTypes: input.employmentTypes,
 								educationLevel: input.educationLevel,

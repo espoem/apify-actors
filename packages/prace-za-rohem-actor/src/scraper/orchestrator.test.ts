@@ -101,7 +101,7 @@ describe('Práce za Rohem orchestrator & SDK barrel', () => {
 					);
 				}
 				const parsed = new URL(url);
-				const region = parsed.searchParams.get('region') ?? 'all';
+				const region = parsed.searchParams.get('prettyUrl') ?? 'all';
 				return new Response(
 					JSON.stringify({
 						adverts: [
@@ -150,6 +150,81 @@ describe('Práce za Rohem orchestrator & SDK barrel', () => {
 		);
 		expect(partitioned.telemetry.regionPartitionsUsed).toBe(14);
 		expect(partitioned.records).toHaveLength(14);
+	});
+
+	it('resolves free-text locations once via autocomplete and sends keywords + prettyUrl=@lat,lon', async () => {
+		const requestedUrls: string[] = [];
+		const autocompleteTransport = {
+			dnsLookup: publicDns,
+			fetchImpl: async (url: string) => {
+				requestedUrls.push(url);
+				const parsed = new URL(url);
+				if (parsed.pathname === '/backend-api/web/address/autocomplete') {
+					return new Response(
+						JSON.stringify([
+							{
+								label: 'Brno, okres Brno-město',
+								city: 'Brno',
+								coords: [49.19186, 16.61108],
+								addressType: 'city',
+							},
+						]),
+						{ status: 200 },
+					);
+				}
+				const keyword = parsed.searchParams.get('keywords') ?? 'none';
+				return new Response(
+					JSON.stringify({
+						adverts: [
+							{
+								id: `PZR-${keyword}`,
+								title: `Developer (${keyword})`,
+								company: 'Brno Tech s.r.o.',
+								'personal-agency': false,
+								valid: true,
+							},
+						],
+						adverts_count: 1,
+						numFound: 1,
+					}),
+					{ status: 200 },
+				);
+			},
+		};
+
+		const result = await runPraceZaRohemScrape(
+			parsePraceZaRohemInput({
+				searchQueries: ['programátor', 'typescript'],
+				locations: ['brno'],
+				radiusKm: 20,
+				includeDetails: false,
+				maxItems: 10,
+			}),
+			{
+				mode: 'live',
+				transport: autocompleteTransport,
+				sleepImpl: async () => undefined,
+			},
+		);
+
+		const autocompleteCalls = requestedUrls.filter((u) => u.includes('/address/autocomplete'));
+		expect(autocompleteCalls).toHaveLength(1);
+		expect(new URL(autocompleteCalls[0]).searchParams.get('text')).toBe('brno');
+
+		const searchCalls = requestedUrls.filter((u) => u.includes('/search/for_web'));
+		expect(searchCalls).toHaveLength(2);
+		for (const call of searchCalls) {
+			const parsed = new URL(call);
+			expect(parsed.searchParams.get('prettyUrl')).toBe('@49.19186,16.61108');
+			expect(parsed.searchParams.get('radius')).toBe('20');
+			expect(parsed.searchParams.get('q')).toBeNull();
+			expect(parsed.searchParams.get('locality')).toBeNull();
+		}
+		expect(searchCalls.map((u) => new URL(u).searchParams.get('keywords'))).toEqual([
+			'programátor',
+			'typescript',
+		]);
+		expect(result.records.map((r) => r.jobId)).toEqual(['PZR-programátor', 'PZR-typescript']);
 	});
 
 	it('enforces PPE charge caps and forces enablePayPerEvent when Actor.isAtHome()', async () => {

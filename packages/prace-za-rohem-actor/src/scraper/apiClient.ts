@@ -206,8 +206,46 @@ export interface PzrAdvertDetail {
 export interface PzrAutocompleteSuggestion {
 	readonly label?: string;
 	readonly name?: string;
+	readonly city?: string;
+	readonly addressType?: string;
+	readonly coords?: readonly [number | string, number | string];
 	readonly lat?: number;
 	readonly lon?: number;
+}
+
+export function extractAutocompleteCoords(
+	suggestion: PzrAutocompleteSuggestion | null | undefined,
+): { readonly lat: number; readonly lon: number } | null {
+	if (!suggestion) return null;
+	if (Array.isArray(suggestion.coords) && suggestion.coords.length >= 2) {
+		const lat = Number(suggestion.coords[0]);
+		const lon = Number(suggestion.coords[1]);
+		if (Number.isFinite(lat) && Number.isFinite(lon)) {
+			return { lat, lon };
+		}
+	}
+	if (
+		typeof suggestion.lat === 'number' &&
+		typeof suggestion.lon === 'number' &&
+		Number.isFinite(suggestion.lat) &&
+		Number.isFinite(suggestion.lon)
+	) {
+		return { lat: suggestion.lat, lon: suggestion.lon };
+	}
+	return null;
+}
+
+export function parseCoordinateLocation(
+	raw: string,
+): { readonly lat: number; readonly lon: number } | null {
+	const match = /^@?\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(raw.trim());
+	if (!match?.[1] || !match[2]) return null;
+	const lat = Number.parseFloat(match[1]);
+	const lon = Number.parseFloat(match[2]);
+	if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+		return null;
+	}
+	return { lat, lon };
 }
 
 export interface PzrGisNavigatorParams {
@@ -282,21 +320,34 @@ export function buildPzrSearchUrl(params: PzrSearchQueryParams): string {
 	url.searchParams.set('limit', String(clampedLimit));
 
 	if (params.query?.trim()) {
-		url.searchParams.set('q', params.query.trim());
+		url.searchParams.set('keywords', params.query.trim());
 	}
-	if (params.location?.trim()) {
-		url.searchParams.set('locality', params.location.trim());
-	}
-	if (params.region?.trim()) {
-		url.searchParams.set('region', params.region.trim());
-	}
-	if (params.lat !== undefined && params.lon !== undefined) {
-		url.searchParams.set('lat', String(params.lat));
-		url.searchParams.set('lon', String(params.lon));
+	const hasCoords = params.lat !== undefined && params.lon !== undefined;
+	if (hasCoords) {
+		url.searchParams.set('prettyUrl', `@${params.lat},${params.lon}`);
+	} else if (params.location?.trim()) {
+		const parsedCoords = parseCoordinateLocation(params.location);
+		if (parsedCoords) {
+			url.searchParams.set('prettyUrl', `@${parsedCoords.lat},${parsedCoords.lon}`);
+		} else {
+			const matchedRegion = resolveCzechRegion(params.location);
+			if (matchedRegion) {
+				url.searchParams.set('prettyUrl', `@${matchedRegion.lat},${matchedRegion.lon}`);
+			} else {
+				url.searchParams.set('prettyUrl', params.location.trim());
+			}
+		}
+	} else if (params.region?.trim()) {
+		const matchedRegion = resolveCzechRegion(params.region);
+		if (matchedRegion) {
+			url.searchParams.set('prettyUrl', `@${matchedRegion.lat},${matchedRegion.lon}`);
+		} else {
+			url.searchParams.set('prettyUrl', params.region.trim());
+		}
 	}
 	if (
 		params.radiusKm !== undefined &&
-		(params.location || params.region || params.lat !== undefined)
+		(hasCoords || Boolean(params.location?.trim()) || Boolean(params.region?.trim()))
 	) {
 		url.searchParams.set('radius', String(Math.max(1, Math.min(100, Math.floor(params.radiusKm)))));
 	}
@@ -330,18 +381,18 @@ export function buildPzrCanonicalJobUrl(jobId: string): string {
 export function buildPzrAutocompleteUrl(query: string): string {
 	const url = new URL('/backend-api/web/address/autocomplete', PZR_ORIGIN);
 	url.searchParams.set('language', 'cs');
-	url.searchParams.set('query', query.trim());
+	url.searchParams.set('text', query.trim());
+	url.searchParams.set('limit', '3');
 	return url.toString();
 }
 
 export function buildPzrGisNavigatorUrl(params: PzrGisNavigatorParams): string {
 	const url = new URL('/backend-api/search/for_web_gis_navigator', PZR_ORIGIN);
 	url.searchParams.set('language', 'cs');
-	url.searchParams.set('lat', String(params.lat));
-	url.searchParams.set('lon', String(params.lon));
+	url.searchParams.set('prettyUrl', `@${params.lat},${params.lon}`);
 	url.searchParams.set('radius', String(Math.max(1, Math.min(100, Math.floor(params.radiusKm)))));
 	if (params.query?.trim()) {
-		url.searchParams.set('q', params.query.trim());
+		url.searchParams.set('keywords', params.query.trim());
 	}
 	return url.toString();
 }
@@ -392,7 +443,7 @@ export function classifyPzrStartUrlEffect(
 				kind: 'search-page',
 				url: parsed.toString(),
 				regionSlug: matchedRegion?.slug ?? null,
-				query: parsed.searchParams.get('q') ?? querySegment,
+				query: parsed.searchParams.get('keywords') ?? parsed.searchParams.get('q') ?? querySegment,
 			};
 		}
 
