@@ -1,6 +1,6 @@
 # Jobs.cz Scraper (Czech & English)
 
-Extract structured job listings, salaries, benefits, locations, work modes, and recruiter contacts from **Jobs.cz** — across both the Czech (`/prace/`) and English (`/en/jobs/`) versions of the site.
+Extract structured job listings, salaries, benefits, locations, work modes, and recruiter contacts from **Jobs.cz** — across both the Czech (`/prace/`) and English (`/en/` and `?lang=en`) versions of the site.
 
 Use this Actor to build job market dashboards, track hiring trends by city or salary band, feed an ATS or CRM, or run scheduled daily alerts for newly published openings without duplicates.
 
@@ -23,29 +23,29 @@ You can search using structured filters (`searchQueries`, `locations`, `categori
 
 ### Key Parameters
 
-| Parameter                      | Default          | Description                                                                                      |
-| :----------------------------- | :--------------- | :----------------------------------------------------------------------------------------------- |
-| `searchQueries`                | `["TypeScript"]` | Job titles, skills, or keywords to query.                                                        |
-| `locations`                    | `["Praha"]`      | Czech cities or regions (e.g., `Praha`, `Brno`, `Ostrava`, `Plzen`).                             |
-| `radiusKm`                     | `20`             | Commute radius around each location (`0`–`100` km).                                              |
-| `startUrls`                    | `[]`             | Direct Jobs.cz search, category, or detail (`/rpd/{id}/`) URLs in Czech or English.              |
-| `languageMutation`             | `"auto"`         | `"auto"`, `"cs"` (`jobs.cz/prace`), or `"en"` (`jobs.cz/en/jobs`).                               |
-| `fallbackToAlternateLanguage`  | `true`           | Also query the alternate language mutation if the primary returns fewer than `maxItems`.         |
-| `categories`                   | `[]`             | Jobs.cz field slugs (e.g., `is-it-vyvoj-aplikaci-a-systemu`, `finance`, `marketing`).            |
-| `employmentTypes`              | `[]`             | Filter by `full-time`, `part-time`, `contractor`, `internship`, or `temporary`.                  |
-| `workModes`                    | `[]`             | Filter by `on-site`, `hybrid`, or `remote`.                                                      |
-| `salaryMin` / `salaryCurrency` | `null` / `"CZK"` | Optional minimum monthly salary threshold (`CZK`, `EUR`, or `USD`).                              |
-| `educationLevel`               | `"any"`          | Minimum education (`any`, `elementary`, `secondary`, `high-school`, `vocational`, `university`). |
-| `requiredLanguages`            | `[]`             | Required languages (e.g., `English`, `Czech`, `German`).                                         |
-| `employer`                     | `""`             | Filter by employer or recruiting agency name.                                                    |
-| `publishedWithinDays`          | `14`             | Keep only listings published or updated within the last N days (`0` disables date filtering).    |
-| `sortBy`                       | `"date"`         | Sort order: `relevance`, `date`, or `salary`.                                                    |
-| `maxItems`                     | `50`             | Maximum number of job listings to return (`1`–`5000`).                                           |
-| `maxPagesPerSearch`            | `5`              | Maximum search result pages per query (`1`–`100`).                                               |
-| `deduplicateAcrossRuns`        | `false`          | Skip `jobId`s already seen in previous runs (stored in `deduplicationStoreName`).                |
-| `followExternalAts`            | `true`           | Follow branded company microsites and external ATS links to enrich missing details.              |
-| `extractContacts`              | `true`           | Extract recruiter email addresses and phone numbers.                                             |
-| `proxyConfiguration`           | Apify Proxy      | Proxy settings (Czech proxies recommended for runs above 200 listings).                          |
+| Parameter                      | Default          | Description                                                                                                                                                                                   |
+| :----------------------------- | :--------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `searchQueries`                | `["TypeScript"]` | Job titles, skills, or keywords to query.                                                                                                                                                     |
+| `locations`                    | `["Praha"]`      | Czech cities or regions (e.g., `Praha`, `Brno`, `Ostrava`, `Plzen`).                                                                                                                          |
+| `radiusKm`                     | `20`             | Commute radius around each location (`0`–`100` km).                                                                                                                                           |
+| `startUrls`                    | `[]`             | Direct Jobs.cz search, category, or detail (`/rpd/{id}/`) URLs in Czech or English.                                                                                                           |
+| `languageMutation`             | `"auto"`         | `"auto"` (defaults to `/prace/` for full catalog coverage), `"cs"` (`jobs.cz/prace/`), or `"en"` (`jobs.cz/en/` nationwide or `jobs.cz/prace/<city>/?lang=en` when location/category is set). |
+| `fallbackToAlternateLanguage`  | `true`           | Also query the alternate language mutation if the primary returns fewer than `maxItems`.                                                                                                      |
+| `categories`                   | `[]`             | Jobs.cz field slugs (e.g., `is-it-vyvoj-aplikaci-a-systemu`, `finance`, `marketing`).                                                                                                         |
+| `employmentTypes`              | `[]`             | Filter by `full-time`, `part-time`, `contractor`, `internship`, or `temporary`.                                                                                                               |
+| `workModes`                    | `[]`             | Filter by `on-site`, `hybrid`, or `remote`.                                                                                                                                                   |
+| `salaryMin` / `salaryCurrency` | `null` / `"CZK"` | Optional minimum monthly salary threshold (`CZK`, `EUR`, or `USD`).                                                                                                                           |
+| `educationLevel`               | `"any"`          | Minimum education (`any`, `elementary`, `secondary`, `high-school`, `vocational`, `university`).                                                                                              |
+| `requiredLanguages`            | `[]`             | Required languages (e.g., `English`, `Czech`, `German`).                                                                                                                                      |
+| `employer`                     | `""`             | Filter by employer or recruiting agency name.                                                                                                                                                 |
+| `publishedWithinDays`          | `14`             | Keep only listings published or updated within the last N days (`0` disables date filtering).                                                                                                 |
+| `sortBy`                       | `"date"`         | Sort order: `relevance`, `date`, or `salary`.                                                                                                                                                 |
+| `maxItems`                     | `50`             | Maximum number of job listings to return (`1`–`5000`).                                                                                                                                        |
+| `maxPagesPerSearch`            | `5`              | Maximum search result pages per query (`1`–`100`).                                                                                                                                            |
+| `deduplicateAcrossRuns`        | `false`          | Skip `jobId`s already seen in previous runs (stored in `deduplicationStoreName`).                                                                                                             |
+| `followExternalAts`            | `true`           | Follow branded company microsites and external ATS links to enrich missing details.                                                                                                           |
+| `extractContacts`              | `true`           | Extract recruiter email addresses and phone numbers.                                                                                                                                          |
+| `proxyConfiguration`           | Apify Proxy      | Proxy settings (Czech proxies recommended for runs above 200 listings).                                                                                                                       |
 
 ### Input Examples
 
@@ -211,7 +211,7 @@ Set `followExternalAts: false` if you only want data directly from Jobs.cz pages
 
 ### How does Czech vs. English language handling work?
 
-Jobs.cz publishes listings on both `/prace/` (Czech) and `/en/jobs/` (English). With `languageMutation: "auto"` and `fallbackToAlternateLanguage: true`, the Actor picks the best mutation for your query and automatically checks the alternate language if fewer than `maxItems` are found, deduplicating overlapping jobs by `jobId`.
+Jobs.cz publishes listings on `/prace/` (full Czech + English catalog) and `/en/` (nationwide English portal, which does not support city-slug path routes). With `languageMutation: "auto"`, the Actor defaults to `/prace/<city>/` so English IT keywords still get full catalog coverage. When you explicitly select `languageMutation: "en"`, nationwide searches hit `/en/` while city/category-scoped searches use `/prace/<city>/?lang=en` (English UI over the full city catalog) and skip redundant fallback to `/prace/`.
 
 ### How are salaries parsed?
 

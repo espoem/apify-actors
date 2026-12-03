@@ -28,38 +28,6 @@ export interface ClassifiedUrl {
 	readonly jobId: string | null;
 }
 
-const ENGLISH_QUERY_HINTS = [
-	'engineer',
-	'developer',
-	'manager',
-	'remote',
-	'english',
-	'architect',
-	'product',
-	'analyst',
-	'scientist',
-	'lead',
-	'frontend',
-	'backend',
-	'fullstack',
-	'devops',
-];
-
-const CZECH_QUERY_HINTS = [
-	'vývojář',
-	'vyvojar',
-	'programátor',
-	'programator',
-	'účetní',
-	'ucetni',
-	'obchodní',
-	'řidič',
-	'skladník',
-	'projektový',
-	'zdravotní',
-	'mzdová',
-];
-
 const LOCATION_SLUGS_CS: Record<string, string> = {
 	praha: 'praha',
 	prague: 'praha',
@@ -76,21 +44,6 @@ const LOCATION_SLUGS_CS: Record<string, string> = {
 	'usti nad labem': 'usti-nad-labem',
 	'karlovy vary': 'karlovy-vary',
 	jihlava: 'jihlava',
-};
-
-const LOCATION_SLUGS_EN: Record<string, string> = {
-	praha: 'prague',
-	prague: 'prague',
-	brno: 'brno',
-	ostrava: 'ostrava',
-	plzen: 'pilsen',
-	pilsen: 'pilsen',
-	liberec: 'liberec',
-	olomouc: 'olomouc',
-	'ceske budejovice': 'ceske-budejovice',
-	'hradec kralove': 'hradec-kralove',
-	pardubice: 'pardubice',
-	zlin: 'zlin',
 };
 
 const EMPLOYMENT_QUERY_MAP: Record<EmploymentType, string> = {
@@ -120,37 +73,22 @@ export function slugifyCzechTerm(term: string): string {
 }
 
 export function resolveLanguagePlan(input: JobsCzActorInput): LanguageExecutionPlan {
-	if (input.languageMutation === 'cs') {
-		return {
-			primary: 'cs',
-			alternate: 'en',
-			allowFallback: input.fallbackToAlternateLanguage,
-		};
-	}
+	const hasScopedPath = input.locations.length > 0 || input.categories.length > 0;
 
 	if (input.languageMutation === 'en') {
 		return {
 			primary: 'en',
 			alternate: 'cs',
-			allowFallback: input.fallbackToAlternateLanguage,
+			// Scoped EN queries compile to /prace/<cs-slug>/?lang=en, which returns identical IDs to CS /prace/<cs-slug>/.
+			allowFallback: input.fallbackToAlternateLanguage && !hasScopedPath,
 		};
 	}
 
-	const combined = [...input.searchQueries, ...input.locations, ...input.requiredLanguages]
-		.join(' ')
-		.toLowerCase();
-
-	const hasCzechChars = /[áčďéěíňóřšťúůýž]/.test(combined);
-	const czechScore =
-		(hasCzechChars ? 2 : 0) + CZECH_QUERY_HINTS.filter((hint) => combined.includes(hint)).length;
-	const englishScore =
-		ENGLISH_QUERY_HINTS.filter((hint) => combined.includes(hint)).length +
-		(input.locations.some((loc) => loc.toLowerCase() === 'prague') ? 1 : 0);
-
-	const primary: ResolvedLanguage = englishScore > czechScore && !hasCzechChars ? 'en' : 'cs';
+	// Both explicit 'cs' and 'auto' default primary to 'cs' (/prace/<cs-city-slug>/)
+	// so English IT keywords/locations receive the full catalog rather than /en/'s smaller subset.
 	return {
-		primary,
-		alternate: primary === 'cs' ? 'en' : 'cs',
+		primary: 'cs',
+		alternate: 'en',
 		allowFallback: input.fallbackToAlternateLanguage,
 	};
 }
@@ -270,26 +208,29 @@ function buildSingleSearchUrl(
 	location?: string,
 	category?: string,
 ): string {
-	const basePath = language === 'en' ? '/en/jobs' : '/prace';
-	const pathSegments = [basePath];
-
+	let locationSlug = '';
 	if (location) {
 		const normalizedLoc = slugifyCzechTerm(location).replace(/-/g, ' ');
-		const slugMap = language === 'en' ? LOCATION_SLUGS_EN : LOCATION_SLUGS_CS;
-		const slug = slugMap[normalizedLoc] ?? slugifyCzechTerm(location);
-		if (slug) pathSegments.push(slug);
+		locationSlug = LOCATION_SLUGS_CS[normalizedLoc] ?? slugifyCzechTerm(location);
 	}
 
-	if (category) {
-		const categorySlug = slugifyCzechTerm(category);
-		if (categorySlug) pathSegments.push(categorySlug);
-	}
+	const categorySlug = category ? slugifyCzechTerm(category) : '';
+	const hasScopedPath = Boolean(locationSlug || categorySlug);
+	const useEnglishPortal = language === 'en' && !hasScopedPath;
+
+	const pathSegments = [useEnglishPortal ? '/en' : '/prace'];
+	if (locationSlug) pathSegments.push(locationSlug);
+	if (categorySlug) pathSegments.push(categorySlug);
 
 	if (input.workModes.length === 1 && input.workModes[0] === 'remote') {
 		pathSegments.push(language === 'en' ? 'remote' : 'z-domova');
 	}
 
 	const url = new URL(`https://www.jobs.cz${pathSegments.join('/')}/`);
+
+	if (language === 'en' && !useEnglishPortal) {
+		url.searchParams.set('lang', 'en');
+	}
 
 	if (query) {
 		url.searchParams.append('q[]', query);

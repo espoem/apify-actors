@@ -36,10 +36,14 @@
 		"languageMutation": {
 			"title": "Jobs.cz Language Mutation",
 			"type": "string",
-			"description": "Target Czech (/prace/), English (/en/jobs/), or auto-select based on query and locale.",
+			"description": "Target Czech (/prace/), English (/en/ for nationwide queries, or /prace/<city>/?lang=en for city/category-scoped queries because Jobs.cz's /en/ portal lacks city-slug routes), or auto (defaults to /prace/ for full catalog coverage).",
 			"editor": "select",
 			"enum": ["auto", "cs", "en"],
-			"enumTitles": ["Auto (Smart CZ/EN)", "Czech (jobs.cz/prace)", "English (jobs.cz/en/jobs)"],
+			"enumTitles": [
+				"Auto (Full Catalog — /prace/)",
+				"Czech (jobs.cz/prace/)",
+				"English (jobs.cz/en/ or ?lang=en)"
+			],
 			"default": "auto"
 		},
 		"fallbackToAlternateLanguage": {

@@ -222,7 +222,7 @@ function runFixturePipelineEffect(
 
 					const searchUrl =
 						language === 'en'
-							? `https://www.jobs.cz/en/jobs/?page=${pageIdx + 1}`
+							? `https://www.jobs.cz/en/?page=${pageIdx + 1}`
 							: `https://www.jobs.cz/prace/?page=${pageIdx + 1}`;
 					yield* limiter.acquireSlot('www.jobs.cz');
 					counters.pagesCrawled += 1;

@@ -160,18 +160,54 @@ describe('Jobs.cz Deep-Module Scraper (Effect v4)', () => {
 			sortBy: 'date',
 		});
 
+		// Auto defaults to 'cs' even for English IT keywords so it gets full catalog coverage
 		const plan = resolveLanguagePlan(input);
-		expect(plan.primary).toBe('en');
-		expect(plan.alternate).toBe('cs');
+		expect(plan.primary).toBe('cs');
+		expect(plan.alternate).toBe('en');
+		expect(plan.allowFallback).toBe(true);
 
+		// Scoped EN queries compile to /prace/<cs-city-slug>/...?lang=en (since /en/jobs/ 404s)
 		const enUrls = buildSearchUrls(input, 'en');
 		expect(enUrls).toHaveLength(1);
-		expect(enUrls[0].url).toMatch(/^https:\/\/www\.jobs\.cz\/en\/jobs\/prague\/remote\//);
+		expect(enUrls[0].url).toMatch(/^https:\/\/www\.jobs\.cz\/prace\/praha\//);
+		expect(enUrls[0].url).toMatch(/lang=en/);
 		expect(enUrls[0].url).toMatch(/salary=90000/);
 		expect(enUrls[0].url).toMatch(/date=7d/);
 
 		const csUrls = buildSearchUrls(input, 'cs');
 		expect(csUrls[0].url).toMatch(/^https:\/\/www\.jobs\.cz\/prace\/praha\/z-domova\//);
+
+		// Explicit EN without location/category compiles to true /en/ portal and keeps fallback enabled
+		const enNationwide = parseActorInput({
+			searchQueries: ['Software Engineer'],
+			locations: [],
+			languageMutation: 'en',
+			fallbackToAlternateLanguage: true,
+		});
+		const enNationwidePlan = resolveLanguagePlan(enNationwide);
+		expect(enNationwidePlan.primary).toBe('en');
+		expect(enNationwidePlan.alternate).toBe('cs');
+		expect(enNationwidePlan.allowFallback).toBe(true);
+		const enNationwideUrls = buildSearchUrls(enNationwide);
+		expect(enNationwideUrls).toHaveLength(1);
+		expect(enNationwideUrls[0].url).toMatch(/^https:\/\/www\.jobs\.cz\/en\/\?/);
+		expect(enNationwideUrls[0].url).not.toMatch(/lang=en/);
+
+		// Explicit EN with location compiles to /prace/<cs-city-slug>/?lang=en and skips redundant CS fallback
+		const enPrague = parseActorInput({
+			searchQueries: ['Software Engineer'],
+			locations: ['Prague'],
+			languageMutation: 'en',
+			fallbackToAlternateLanguage: true,
+		});
+		const enPraguePlan = resolveLanguagePlan(enPrague);
+		expect(enPraguePlan.primary).toBe('en');
+		expect(enPraguePlan.alternate).toBe('cs');
+		expect(enPraguePlan.allowFallback).toBe(false);
+		const enPragueUrls = buildSearchUrls(enPrague);
+		expect(enPragueUrls).toHaveLength(1);
+		expect(enPragueUrls[0].url).toMatch(/^https:\/\/www\.jobs\.cz\/prace\/praha\/\?/);
+		expect(enPragueUrls[0].url).toMatch(/lang=en/);
 
 		// Arbitrary Czech city outside alias table slugifies dynamically
 		const customCity = parseActorInput({
