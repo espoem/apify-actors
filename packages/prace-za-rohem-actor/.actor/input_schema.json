@@ -48,9 +48,9 @@
 			"default": []
 		},
 		"educationLevel": {
-			"title": "Minimum Education Level",
+			"title": "Candidate Education Level (Qualification Ceiling)",
 			"type": "string",
-			"description": "Native Práce za Rohem education codebook.",
+			"description": "Native Práce za Rohem education codebook. Matches backend candidate-qualification-ceiling semantics: selecting a level (e.g., secondary) includes jobs requiring that level as well as lower levels (elementary, apprenticeship) or unspecified education.",
 			"editor": "select",
 			"enum": ["any", "elementary", "apprenticeship", "secondary", "university"],
 			"enumTitles": [
@@ -65,14 +65,14 @@
 		"salaryMin": {
 			"title": "Minimum Salary (CZK)",
 			"type": "integer",
-			"description": "Optional minimum salary threshold in CZK (interpreted according to salaryPeriod).",
+			"description": "Optional minimum salary threshold in CZK (interpreted according to salaryPeriod). Enforced strictly client-side in addition to the API filter: listings without a disclosed salary are excluded, and hourly/monthly salaries are normalized at 160 hours/month.",
 			"minimum": 0,
 			"maximum": 10000000
 		},
 		"salaryPeriod": {
 			"title": "Salary Period",
 			"type": "string",
-			"description": "Salary period for salaryMin: month (Měsíčně / 209800002) or hour (Za hodinu / 209800004).",
+			"description": "Unit for the salaryMin threshold: month (Měsíčně / 209800002) or hour (Za hodinu / 209800004). Client-side salary filtering converts between hourly and monthly listings at 160 hours/month.",
 			"editor": "select",
 			"enum": ["month", "hour"],
 			"enumTitles": ["Měsíčně (Monthly / 209800002)", "Za hodinu (Hourly / 209800004)"],

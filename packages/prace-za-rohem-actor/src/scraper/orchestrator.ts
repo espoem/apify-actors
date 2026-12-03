@@ -33,6 +33,7 @@ import {
 	type PraceZaRohemActorInput,
 	type PraceZaRohemJobRecord,
 	type PraceZaRohemScrapeResult,
+	type PzrSalaryPeriod,
 } from './contracts.ts';
 import type { ScraperDomainError } from './errors.ts';
 import {
@@ -75,6 +76,22 @@ export interface PraceZaRohemScrapeOptions {
 	readonly sleepImpl?: (ms: number) => Promise<void>;
 }
 
+const PZR_MONTHLY_HOURS = 160;
+
+function normalizeSalaryAmountToPeriod(
+	amount: number,
+	fromPeriod: PzrSalaryPeriod,
+	toPeriod: PzrSalaryPeriod,
+): number {
+	if (fromPeriod === toPeriod) {
+		return amount;
+	}
+	if (fromPeriod === 'hour' && toPeriod === 'month') {
+		return amount * PZR_MONTHLY_HOURS;
+	}
+	return amount / PZR_MONTHLY_HOURS;
+}
+
 function matchesClientFilters(
 	record: PraceZaRohemJobRecord,
 	input: PraceZaRohemActorInput,
@@ -88,6 +105,21 @@ function matchesClientFilters(
 		!isWithinIncrementalWindow(record.publishedAt, input.publishedWithinDays, nowMs)
 	) {
 		return false;
+	}
+	if (input.salaryMin !== null && input.salaryMin > 0) {
+		const effectiveSalary = record.salaryMax ?? record.salaryMin;
+		if (effectiveSalary === null) {
+			return false;
+		}
+		const recordPeriod = record.salaryPeriod ?? input.salaryPeriod;
+		const normalizedSalary = normalizeSalaryAmountToPeriod(
+			effectiveSalary,
+			recordPeriod,
+			input.salaryPeriod,
+		);
+		if (normalizedSalary < input.salaryMin) {
+			return false;
+		}
 	}
 	if (input.excludeKeywords.length > 0) {
 		const haystack =

@@ -475,4 +475,106 @@ describe('Práce za Rohem orchestrator & SDK barrel', () => {
 		expect(ssrfChecked.telemetry.ppe.events[PZR_PPE_EVENTS.EMPLOYER_RATING]).toBeUndefined();
 		expect(ssrfChecked.telemetry.warnings.some((w) => w.includes('Atmoskop'))).toBe(true);
 	});
+
+	it('enforces strict client-side salary filtering with 160 h/mo hourly-to-monthly normalization', async () => {
+		const adverts = [
+			{
+				id: 'PZR-SAL-NULL',
+				title: 'Undisclosed Salary Role',
+				company: 'Firma A',
+				salary: null,
+			},
+			{
+				id: 'PZR-SAL-LOW-MO',
+				title: 'Low Monthly Role',
+				company: 'Firma B',
+				salary: '1 800 - 2 000 Kč / měsíc',
+			},
+			{
+				id: 'PZR-SAL-RANGE-PASS',
+				title: 'Range Reaching Threshold',
+				company: 'Firma C',
+				salary: '35 000 - 45 000 Kč / měsíc',
+			},
+			{
+				id: 'PZR-SAL-HIGH-MO',
+				title: 'High Monthly Role',
+				company: 'Firma D',
+				salary: '45 000 - 48 000 Kč / měsíc',
+			},
+			{
+				id: 'PZR-SAL-HOUR-PASS',
+				title: 'Hourly Passing 40k/mo (250 * 160 = 40000)',
+				company: 'Firma E',
+				salary: '250 Kč / hodina',
+			},
+			{
+				id: 'PZR-SAL-HOUR-FAIL',
+				title: 'Hourly Below 40k/mo (200 * 160 = 32000)',
+				company: 'Firma F',
+				salary: '200 Kč / hodina',
+			},
+		];
+
+		const transport = {
+			dnsLookup: publicDns,
+			fetchImpl: async () =>
+				new Response(
+					JSON.stringify({
+						adverts,
+						adverts_count: adverts.length,
+						numFound: adverts.length,
+					}),
+					{ status: 200 },
+				),
+		};
+
+		const monthlyResult = await runPraceZaRohemScrape(
+			parsePraceZaRohemInput({
+				includeDetails: false,
+				salaryMin: 40000,
+				salaryPeriod: 'month',
+				maxItems: 10,
+			}),
+			{
+				mode: 'live',
+				transport,
+				sleepImpl: async () => undefined,
+			},
+		);
+
+		expect(monthlyResult.records.map((r) => r.jobId)).toEqual([
+			'PZR-SAL-RANGE-PASS',
+			'PZR-SAL-HIGH-MO',
+			'PZR-SAL-HOUR-PASS',
+		]);
+		expect(monthlyResult.telemetry.filteredOutCount).toBe(3);
+
+		const hourlyResult = await runPraceZaRohemScrape(
+			parsePraceZaRohemInput({
+				includeDetails: false,
+				salaryMin: 180,
+				salaryPeriod: 'hour',
+				maxItems: 10,
+			}),
+			{
+				mode: 'live',
+				transport,
+				sleepImpl: async () => undefined,
+			},
+		);
+
+		// 35k-45k/mo -> 45000/160 = 281.25/h >= 180 (pass)
+		// 45k-48k/mo -> 48000/160 = 300/h >= 180 (pass)
+		// 250/h >= 180 (pass)
+		// 200/h >= 180 (pass)
+		// null & 1800-2000/mo (12.5/h) dropped
+		expect(hourlyResult.records.map((r) => r.jobId)).toEqual([
+			'PZR-SAL-RANGE-PASS',
+			'PZR-SAL-HIGH-MO',
+			'PZR-SAL-HOUR-PASS',
+			'PZR-SAL-HOUR-FAIL',
+		]);
+		expect(hourlyResult.telemetry.filteredOutCount).toBe(2);
+	});
 });
