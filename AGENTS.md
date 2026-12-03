@@ -89,7 +89,7 @@ bun run build
 
 ## 4. Security & Friendly Scraping Guardrails
 
-- **Friendly Rate Limiting**: Never bypass `FriendlyRateLimiter`. Default concurrency is `3`, minimum per-host spacing is `600ms` with randomized jitter, and `Retry-After` headers must always be honored.
+- **Friendly Rate Limiting**: Never bypass `FriendlyRateLimiter`. Default concurrency is `8`, minimum per-host spacing is `350ms` with randomized jitter, and `Retry-After` headers must always be honored.
 - **STRIDE & OWASP Top 10**: Follow `docs/SECURITY.md`. Never disable `assertSafeTargetUrl` on external ATS fetches, never bind scraped markup via `innerHTML`, and never skip `neutralizeCsvFormula` when exporting tabular data.
 
 ---

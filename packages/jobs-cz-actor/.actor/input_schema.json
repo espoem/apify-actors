@@ -171,7 +171,7 @@
 			"description": "Maximum simultaneous HTTP requests (kept polite by default).",
 			"minimum": 1,
 			"maximum": 10,
-			"default": 3
+			"default": 8
 		},
 		"requestDelayMs": {
 			"title": "Friendly Request Delay (ms)",
@@ -179,7 +179,7 @@
 			"description": "Minimum polite delay between requests per host, with randomized jitter applied automatically.",
 			"minimum": 100,
 			"maximum": 10000,
-			"default": 600
+			"default": 350
 		},
 		"enablePayPerEvent": {
 			"title": "Enable Pay-Per-Event Charging",

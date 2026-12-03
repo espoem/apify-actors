@@ -41,8 +41,8 @@ describe('Jobs.cz Deep-Module Scraper (Effect v4)', () => {
 			locations: ['Praha'],
 		});
 		expect(parsed.searchQueries).toEqual(['TypeScript']);
-		expect(parsed.maxConcurrency).toBe(3);
-		expect(parsed.requestDelayMs).toBe(600);
+		expect(parsed.maxConcurrency).toBe(8);
+		expect(parsed.requestDelayMs).toBe(350);
 		expect(parsed.languageMutation).toBe('auto');
 
 		const splitParsed = parseActorInput({

@@ -223,8 +223,8 @@ export const DEFAULT_ACTOR_INPUT: JobsCzActorInput = {
 	deduplicationStoreName: 'jobs-cz-seen-ids',
 	followExternalAts: true,
 	extractContacts: true,
-	maxConcurrency: 3,
-	requestDelayMs: 600,
+	maxConcurrency: 8,
+	requestDelayMs: 350,
 	enablePayPerEvent: true,
 	proxyConfiguration: {
 		useApifyProxy: false,

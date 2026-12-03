@@ -63,8 +63,8 @@ Create `storage/key_value_stores/default/INPUT.json`:
 	"maxItems": 50,
 	"followExternalAts": true,
 	"extractContacts": true,
-	"maxConcurrency": 3,
-	"requestDelayMs": 600,
+	"maxConcurrency": 8,
+	"requestDelayMs": 350,
 	"enablePayPerEvent": true
 }
 ```
@@ -110,7 +110,7 @@ The Apify platform automatically reads:
 Jobs.cz serves Czech regional audiences and enforces polite rate thresholds:
 
 - **Recommended Proxy Group**: Apify Residential or Czech Datacenter proxies (`countryCode: "CZ"`) when scaling beyond 200 listings/run.
-- **Friendly Defaults**: `maxConcurrency: 3` and `requestDelayMs: 600` (with randomized +0–35% jitter) keep traffic respectful and prevent HTTP 429 bursts.
+- **Friendly Defaults**: `maxConcurrency: 8` and `requestDelayMs: 350` (with randomized jitter) balance throughput and politeness while preventing HTTP 429 bursts.
 - Never increase `maxConcurrency` above `10` without dedicated proxy pools.
 
 ---

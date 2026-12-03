@@ -227,7 +227,7 @@ Small runs (up to ~100–200 listings) usually succeed with default Apify Proxy 
 
 ### Why is the Actor slower than aggressive scrapers?
 
-By default, concurrency is capped at `3` with a `600 ms` per-host delay and randomized jitter. This keeps requests polite, respects `Retry-After` headers, and avoids temporary blocks. You can tune `maxConcurrency` (up to `10`) and `requestDelayMs` in the input if needed.
+By default, concurrency is capped at `8` with a `350 ms` per-host delay and randomized jitter. This keeps requests polite, respects `Retry-After` headers, and avoids temporary blocks. You can tune `maxConcurrency` (up to `10`) and `requestDelayMs` in the input if needed.
 
 ### Can I disable contact extraction or external ATS visits?
 
