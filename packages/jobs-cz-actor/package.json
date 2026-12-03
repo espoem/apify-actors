@@ -29,7 +29,7 @@
     "start": "node src/actor/main.ts",
     "start:actor": "node src/actor/main.ts",
     "build:actor": "bun build src/actor/main.ts --target=node --outfile=dist-actor/main.mjs --external apify --external crawlee --external cheerio --external effect",
-    "apify:push": "bun run build:actor && apify push",
+    "apify:push": "bun run build:actor && apify push && rm -rf dist-actor",
     "pack:sdk": "vp pack",
     "typecheck": "tsc --noEmit",
     "verify:tla": "sh -c 'for f in src/scraper/specs/*.tla.ts; do bunx tla-ts -deadlock \"$f\" || exit 1; done && rm -f src/scraper/specs/*.tla src/scraper/specs/*.cfg'"
