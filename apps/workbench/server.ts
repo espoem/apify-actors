@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import middie from '@fastify/middie';
 import fastifyStatic from '@fastify/static';
-import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { createServer as createViteServer } from 'vite-plus';
 import {
 	assertSafeTargetUrl,
@@ -12,6 +13,20 @@ import {
 	resolveLanguagePlan,
 	runJobsCzScrape,
 } from '@espoem/jobs-cz-actor';
+import type { NormalizedJobRecord, RunTelemetrySummary } from '@espoem/jobs-cz-actor/contracts';
+import {
+	PZR_MAX_UNPARTITIONED_RESULTS,
+	PZR_SECURITY_POLICY,
+	compilePzrTargetUrls,
+	parsePraceZaRohemInput,
+	runPraceZaRohemScrape,
+} from '@espoem/prace-za-rohem-actor';
+import { exceedsPzrPaginationCeiling } from './src/workbench/invariants.ts';
+import {
+	type TargetActorId,
+	adaptPzrRecordToWorkbenchRecord,
+	adaptPzrTelemetryToWorkbenchTelemetry,
+} from './src/workbench/state.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST?.trim() || '127.0.0.1';
@@ -46,11 +61,186 @@ const ALLOWED_DOCS: Readonly<
 
 const ALLOWED_DOC_SLUGS = Object.keys(ALLOWED_DOCS);
 
-const ALLOWED_SCHEMAS: Readonly<Record<string, string>> = {
-	actor: 'packages/jobs-cz-actor/.actor/actor.json',
-	input: 'packages/jobs-cz-actor/.actor/input_schema.json',
-	dataset: 'packages/jobs-cz-actor/.actor/dataset_schema.json',
+interface ActorScrapeExecutionOptions {
+	readonly mode: 'fixture' | 'live';
+	readonly initialSeenJobIds: readonly string[];
+	readonly onRecord?: (record: NormalizedJobRecord) => void;
+	readonly onProgress?: (progress: {
+		readonly phase: string;
+		readonly pagesCrawled: number;
+		readonly jobsDiscovered: number;
+		readonly jobsExtracted: number;
+	}) => void;
+}
+
+interface ActorScrapeExecutionResult {
+	readonly actorId: TargetActorId;
+	readonly input: unknown;
+	readonly compiledUrls: readonly string[];
+	readonly records: readonly NormalizedJobRecord[];
+	readonly telemetry: RunTelemetrySummary;
+}
+
+interface ActorRegistryAdapter {
+	readonly id: TargetActorId;
+	readonly label: string;
+	readonly schemas: Readonly<{
+		readonly actor: string;
+		readonly input: string;
+		readonly dataset: string;
+	}>;
+	readonly validateInput: (rawInput: unknown) => unknown;
+	readonly compilePreview: (rawInput: unknown) => Record<string, unknown>;
+	readonly runScrape: (
+		rawInput: unknown,
+		options: ActorScrapeExecutionOptions,
+	) => Promise<ActorScrapeExecutionResult>;
+}
+
+const ACTOR_REGISTRY: Readonly<Record<TargetActorId, ActorRegistryAdapter>> = {
+	'jobs-cz': {
+		id: 'jobs-cz',
+		label: 'Jobs.cz',
+		schemas: {
+			actor: 'packages/jobs-cz-actor/.actor/actor.json',
+			input: 'packages/jobs-cz-actor/.actor/input_schema.json',
+			dataset: 'packages/jobs-cz-actor/.actor/dataset_schema.json',
+		},
+		validateInput: (rawInput) => parseActorInput(rawInput),
+		compilePreview: (rawInput) => {
+			const validated = parseActorInput(rawInput);
+			const plan = resolveLanguagePlan(validated);
+			const primaryTargets = buildSearchUrls(validated, plan.primary);
+			const alternateTargets = plan.allowFallback ? buildSearchUrls(validated, plan.alternate) : [];
+
+			const allTargets = [...primaryTargets, ...alternateTargets];
+			const securityChecks = allTargets.map((target) => {
+				try {
+					assertSafeTargetUrl(target.url, { allowExternalHosts: false });
+					return { ...target, safe: true };
+				} catch (err) {
+					return {
+						...target,
+						safe: false,
+						reason: err instanceof Error ? err.message : 'Blocked by security policy',
+					};
+				}
+			});
+
+			return {
+				actorId: 'jobs-cz',
+				input: validated,
+				languagePlan: plan,
+				targets: securityChecks,
+			};
+		},
+		runScrape: async (rawInput, options) => {
+			const result = await runJobsCzScrape(rawInput, {
+				mode: options.mode,
+				initialSeenJobIds: options.initialSeenJobIds,
+				onRecord: options.onRecord,
+				onProgress: options.onProgress,
+			});
+			return {
+				actorId: 'jobs-cz',
+				...result,
+			};
+		},
+	},
+	'prace-za-rohem': {
+		id: 'prace-za-rohem',
+		label: 'Práce za Rohem',
+		schemas: {
+			actor: 'packages/prace-za-rohem-actor/.actor/actor.json',
+			input: 'packages/prace-za-rohem-actor/.actor/input_schema.json',
+			dataset: 'packages/prace-za-rohem-actor/.actor/dataset_schema.json',
+		},
+		validateInput: (rawInput) => parsePraceZaRohemInput(rawInput),
+		compilePreview: (rawInput) => {
+			const validated = parsePraceZaRohemInput(rawInput);
+			const urls = compilePzrTargetUrls(validated);
+			const securityChecks = urls.map((url) => {
+				try {
+					assertSafeTargetUrl(url, PZR_SECURITY_POLICY);
+					return { url, safe: true };
+				} catch (err) {
+					return {
+						url,
+						safe: false,
+						reason: err instanceof Error ? err.message : 'Blocked by security policy',
+					};
+				}
+			});
+
+			const estimatedNumFound =
+				validated.maxItems > PZR_MAX_UNPARTITIONED_RESULTS ? validated.maxItems : null;
+			const exceedsCeiling =
+				estimatedNumFound !== null &&
+				exceedsPzrPaginationCeiling(estimatedNumFound, validated.partitionByRegion);
+			const warning = exceedsCeiling
+				? `Unpartitioned queries cap at ${PZR_MAX_UNPARTITIONED_RESULTS} results (start <= 5000). Enable partitionByRegion across all 14 Czech kraje to bypass the ceiling.`
+				: null;
+
+			return {
+				actorId: 'prace-za-rohem',
+				input: validated,
+				targets: securityChecks,
+				paginationCeiling: PZR_MAX_UNPARTITIONED_RESULTS,
+				estimatedNumFound,
+				exceedsPaginationCeiling: exceedsCeiling,
+				warning,
+			};
+		},
+		runScrape: async (rawInput, options) => {
+			const validated = parsePraceZaRohemInput(rawInput);
+			const result = await runPraceZaRohemScrape(validated, {
+				mode: options.mode,
+				initialSeenJobIds: options.initialSeenJobIds,
+				sleepImpl: options.mode === 'fixture' ? async () => {} : undefined,
+				onRecord: options.onRecord
+					? (record) => {
+							options.onRecord?.(adaptPzrRecordToWorkbenchRecord(record));
+						}
+					: undefined,
+				onProgress: options.onProgress
+					? (snapshot) => {
+							options.onProgress?.({
+								phase: `Fetching Práce za Rohem API (page ${snapshot.pagesFetched})`,
+								pagesCrawled: snapshot.pagesFetched,
+								jobsDiscovered:
+									snapshot.jobsExtracted + snapshot.duplicatesSkipped + snapshot.filteredOutCount,
+								jobsExtracted: snapshot.jobsExtracted,
+							});
+						}
+					: undefined,
+			});
+
+			const adaptedRecords = result.records.map(adaptPzrRecordToWorkbenchRecord);
+			const contactsFound = adaptedRecords.filter(
+				(record) => record.contactEmails.length > 0 || record.contactPhones.length > 0,
+			).length;
+
+			return {
+				actorId: 'prace-za-rohem',
+				input: result.input,
+				compiledUrls: result.compiledUrls,
+				records: adaptedRecords,
+				telemetry: adaptPzrTelemetryToWorkbenchTelemetry(result.telemetry, contactsFound),
+			};
+		},
+	},
 };
+
+function resolveActorId(raw: unknown): TargetActorId {
+	if (raw === undefined || raw === null || raw === '') {
+		return 'jobs-cz';
+	}
+	if (raw === 'jobs-cz' || raw === 'prace-za-rohem') {
+		return raw;
+	}
+	const displayValue = typeof raw === 'string' ? raw : JSON.stringify(raw);
+	throw new Error(`Unsupported actorId "${displayValue}". Expected "jobs-cz" or "prace-za-rohem".`);
+}
 
 // Sliding-window API rate limiter factory (scoped per server instance, bounded client map)
 const SCRAPE_WINDOW_MS = 60_000;
@@ -104,6 +294,7 @@ const SCRAPE_REQUEST_SCHEMA = {
 		type: 'object',
 		additionalProperties: false,
 		properties: {
+			actorId: { type: 'string', enum: ['jobs-cz', 'prace-za-rohem'] },
 			input: { type: 'object', additionalProperties: true },
 			mode: { type: 'string', enum: ['fixture', 'live'] },
 			initialSeenJobIds: {
@@ -127,6 +318,7 @@ const DOC_PARAMS_SCHEMA = {
 } as const;
 
 interface ScrapeRequestBody {
+	readonly actorId?: TargetActorId;
 	readonly input?: unknown;
 	readonly mode?: 'fixture' | 'live';
 	readonly initialSeenJobIds?: readonly string[];
@@ -136,7 +328,14 @@ interface DocRouteParams {
 	readonly slug: string;
 }
 
-async function createApp() {
+interface SchemasQuerystring {
+	readonly actor?: string;
+}
+
+export async function createWorkbenchServer(options?: {
+	readonly registerFrontend?: boolean;
+}): Promise<FastifyInstance> {
+	const registerFrontend = options?.registerFrontend ?? false;
 	const app = Fastify({
 		logger: false,
 		bodyLimit: 100 * 1024,
@@ -176,35 +375,26 @@ async function createApp() {
 	app.get('/api/health', async () => ({
 		status: 'ok',
 		runtime: 'fastify-v5-vite-plus-apify-v4-crawlee-v4-effect-v4',
+		actors: Object.keys(ACTOR_REGISTRY),
 		timestamp: new Date().toISOString(),
 	}));
 
 	app.post('/api/compile-urls', { schema: COMPILE_URLS_SCHEMA }, async (req, reply) => {
 		try {
-			const validated = parseActorInput(req.body);
-			const plan = resolveLanguagePlan(validated);
-			const primaryTargets = buildSearchUrls(validated, plan.primary);
-			const alternateTargets = plan.allowFallback ? buildSearchUrls(validated, plan.alternate) : [];
+			const rawBody = (req.body ?? {}) as Record<string, unknown>;
+			const actorId = resolveActorId(rawBody.actorId);
+			const adapter = ACTOR_REGISTRY[actorId];
 
-			const allTargets = [...primaryTargets, ...alternateTargets];
-			const securityChecks = allTargets.map((target) => {
-				try {
-					assertSafeTargetUrl(target.url, { allowExternalHosts: false });
-					return { ...target, safe: true };
-				} catch (err) {
-					return {
-						...target,
-						safe: false,
-						reason: err instanceof Error ? err.message : 'Blocked by security policy',
-					};
-				}
-			});
+			let rawInput: unknown;
+			if ('input' in rawBody && rawBody.input !== undefined) {
+				rawInput = rawBody.input;
+			} else if ('actorId' in rawBody) {
+				rawInput = Object.fromEntries(Object.entries(rawBody).filter(([key]) => key !== 'actorId'));
+			} else {
+				rawInput = rawBody;
+			}
 
-			return {
-				input: validated,
-				languagePlan: plan,
-				targets: securityChecks,
-			};
+			return adapter.compilePreview(rawInput);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : 'Invalid input payload';
 			return reply.code(400).send({ error: message });
@@ -212,6 +402,7 @@ async function createApp() {
 	});
 
 	interface BackgroundScrapeJob {
+		actorId: TargetActorId;
 		status: 'running' | 'succeeded' | 'failed';
 		mode: 'fixture' | 'live';
 		startedAt: number;
@@ -219,8 +410,8 @@ async function createApp() {
 		pagesCrawled: number;
 		jobsDiscovered: number;
 		jobsExtracted: number;
-		records: unknown[];
-		telemetry: unknown;
+		records: NormalizedJobRecord[];
+		telemetry: RunTelemetrySummary | null;
 		compiledUrls: readonly string[];
 		error: string | null;
 	}
@@ -241,8 +432,10 @@ async function createApp() {
 				? body.initialSeenJobIds.filter((item): item is string => typeof item === 'string')
 				: [];
 
+			let actorId: TargetActorId;
 			try {
-				parseActorInput(body.input ?? {});
+				actorId = resolveActorId(body.actorId);
+				ACTOR_REGISTRY[actorId].validateInput(body.input ?? {});
 			} catch (error) {
 				const message = error instanceof Error ? error.message : 'Invalid scrape input payload.';
 				return reply.code(400).send({ error: message });
@@ -267,12 +460,17 @@ async function createApp() {
 				if (oldestKey) backgroundJobs.delete(oldestKey);
 			}
 
+			const adapter = ACTOR_REGISTRY[actorId];
 			const jobId = crypto.randomUUID();
 			const job: BackgroundScrapeJob = {
+				actorId,
 				status: 'running',
 				mode,
 				startedAt: Date.now(),
-				phase: mode === 'live' ? 'Connecting to Jobs.cz' : 'Running fixture pipeline',
+				phase:
+					mode === 'live'
+						? `Connecting to ${adapter.label}`
+						: `Running ${adapter.label} fixture pipeline`,
 				pagesCrawled: 0,
 				jobsDiscovered: 0,
 				jobsExtracted: 0,
@@ -283,20 +481,21 @@ async function createApp() {
 			};
 			backgroundJobs.set(jobId, job);
 
-			void runJobsCzScrape(body.input ?? {}, {
-				mode,
-				initialSeenJobIds,
-				onRecord: (record) => {
-					job.records.push(record);
-					job.jobsExtracted = job.records.length;
-				},
-				onProgress: (progress) => {
-					job.phase = progress.phase;
-					job.pagesCrawled = progress.pagesCrawled;
-					job.jobsDiscovered = progress.jobsDiscovered;
-					job.jobsExtracted = progress.jobsExtracted;
-				},
-			})
+			void adapter
+				.runScrape(body.input ?? {}, {
+					mode,
+					initialSeenJobIds,
+					onRecord: (record) => {
+						job.records.push(record);
+						job.jobsExtracted = job.records.length;
+					},
+					onProgress: (progress) => {
+						job.phase = progress.phase;
+						job.pagesCrawled = progress.pagesCrawled;
+						job.jobsDiscovered = progress.jobsDiscovered;
+						job.jobsExtracted = progress.jobsExtracted;
+					},
+				})
 				.then((result) => {
 					job.status = 'succeeded';
 					job.phase = 'Done scraping';
@@ -315,6 +514,7 @@ async function createApp() {
 
 			return reply.code(202).send({
 				jobId,
+				actorId,
 				status: job.status,
 				mode: job.mode,
 				startedAt: job.startedAt,
@@ -342,17 +542,16 @@ async function createApp() {
 		async (req, reply) => {
 			try {
 				const body = req.body ?? {};
+				const actorId = resolveActorId(body.actorId);
 				const mode = body.mode === 'live' ? 'live' : 'fixture';
 				const initialSeenJobIds = Array.isArray(body.initialSeenJobIds)
 					? body.initialSeenJobIds.filter((item): item is string => typeof item === 'string')
 					: [];
 
-				const result = await runJobsCzScrape(body.input ?? {}, {
+				return await ACTOR_REGISTRY[actorId].runScrape(body.input ?? {}, {
 					mode,
 					initialSeenJobIds,
 				});
-
-				return result;
 			} catch (error) {
 				const message = error instanceof Error ? error.message : 'Scrape execution failed';
 				return reply.code(400).send({ error: message });
@@ -384,14 +583,24 @@ async function createApp() {
 		},
 	);
 
-	app.get('/api/schemas', async (_req, reply) => {
+	app.get<{ Querystring: SchemasQuerystring }>('/api/schemas', async (req, reply) => {
+		let actorId: TargetActorId;
+		try {
+			actorId = resolveActorId(req.query.actor);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : 'Invalid actor query parameter.';
+			return reply.code(400).send({ error: message });
+		}
+
+		const schemas = ACTOR_REGISTRY[actorId].schemas;
 		try {
 			const [actorRaw, inputRaw, datasetRaw] = await Promise.all([
-				readConfinedWorkspaceFile(ALLOWED_SCHEMAS.actor),
-				readConfinedWorkspaceFile(ALLOWED_SCHEMAS.input),
-				readConfinedWorkspaceFile(ALLOWED_SCHEMAS.dataset),
+				readConfinedWorkspaceFile(schemas.actor),
+				readConfinedWorkspaceFile(schemas.input),
+				readConfinedWorkspaceFile(schemas.dataset),
 			]);
 			return {
+				actorId,
 				actor: JSON.parse(actorRaw) as unknown,
 				input: JSON.parse(inputRaw) as unknown,
 				dataset: JSON.parse(datasetRaw) as unknown,
@@ -401,41 +610,50 @@ async function createApp() {
 		}
 	});
 
-	if (process.env.NODE_ENV === 'production') {
-		const distDir = path.resolve(APP_ROOT, 'dist');
-		await app.register(fastifyStatic, {
-			root: distDir,
-			prefix: '/',
-		});
-		app.setNotFoundHandler(async (req, reply) => {
-			if (req.url.startsWith('/api/')) {
-				return reply.code(404).send({ error: 'API route not found.' });
-			}
-			return reply.sendFile('index.html');
-		});
-	} else {
-		await app.register(middie);
-		const vite = await createViteServer({
-			server: { middlewareMode: true },
-			appType: 'spa',
-		});
-		app.use((req, res, next) => {
-			if (req.url?.startsWith('/api/')) {
-				next();
-				return;
-			}
-			vite.middlewares(req, res, next);
-		});
-		app.setNotFoundHandler(async (req, reply) => {
-			if (req.url.startsWith('/api/')) {
-				return reply.code(404).send({ error: 'API route not found.' });
-			}
-			return reply.code(404).send('Not Found');
-		});
+	if (registerFrontend) {
+		if (process.env.NODE_ENV === 'production') {
+			const distDir = path.resolve(APP_ROOT, 'dist');
+			await app.register(fastifyStatic, {
+				root: distDir,
+				prefix: '/',
+			});
+			app.setNotFoundHandler(async (req, reply) => {
+				if (req.url.startsWith('/api/')) {
+					return reply.code(404).send({ error: 'API route not found.' });
+				}
+				return reply.sendFile('index.html');
+			});
+		} else {
+			await app.register(middie);
+			const vite = await createViteServer({
+				server: { middlewareMode: true },
+				appType: 'spa',
+			});
+			app.use((req, res, next) => {
+				if (req.url?.startsWith('/api/')) {
+					next();
+					return;
+				}
+				vite.middlewares(req, res, next);
+			});
+			app.setNotFoundHandler(async (req, reply) => {
+				if (req.url.startsWith('/api/')) {
+					return reply.code(404).send({ error: 'API route not found.' });
+				}
+				return reply.code(404).send('Not Found');
+			});
+		}
 	}
 
-	await app.listen({ port: PORT, host: HOST });
-	console.log(`Jobs.cz Actor Workbench (Fastify v5 + Vite+) running at http://${HOST}:${PORT}`);
+	return app;
 }
 
-void createApp();
+const isMainModule =
+	process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isMainModule) {
+	void createWorkbenchServer({ registerFrontend: true }).then(async (app) => {
+		await app.listen({ port: PORT, host: HOST });
+		console.log(`Apify Actor Workbench (Fastify v5 + Vite+) running at http://${HOST}:${PORT}`);
+	});
+}

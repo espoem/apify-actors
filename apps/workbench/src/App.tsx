@@ -7,6 +7,7 @@ import type {
 	NormalizedJobRecord,
 	RunTelemetrySummary,
 } from '@espoem/jobs-cz-actor/contracts';
+import type { PraceZaRohemActorInput } from '@espoem/prace-za-rohem-actor/contracts';
 import { ApiModulesView } from './workbench/components/ApiModulesView.tsx';
 import { DatasetView } from './workbench/components/DatasetView.tsx';
 import { DocsView } from './workbench/components/DocsView.tsx';
@@ -14,7 +15,9 @@ import { TopBar } from './workbench/components/TopBar.tsx';
 import { WorkbenchView } from './workbench/components/WorkbenchView.tsx';
 import { readJsonResponse } from './workbench/http.ts';
 import {
+	type TargetActorId,
 	type WorkbenchAction,
+	type WorkbenchState,
 	createInitialWorkbenchState,
 	filterAndSortRecords,
 	selectAllRecords,
@@ -24,6 +27,7 @@ import {
 
 interface StartScrapeResponse {
 	readonly jobId: string;
+	readonly actorId: TargetActorId;
 	readonly status: 'running' | 'succeeded' | 'failed';
 	readonly mode: 'fixture' | 'live';
 	readonly startedAt: number;
@@ -31,6 +35,7 @@ interface StartScrapeResponse {
 }
 
 interface ScrapeStatusResponse {
+	readonly actorId?: TargetActorId;
 	readonly status: 'running' | 'succeeded' | 'failed';
 	readonly mode: 'fixture' | 'live';
 	readonly startedAt: number;
@@ -54,8 +59,9 @@ const queryClient = new QueryClient({
 });
 
 async function startBackgroundScrape(variables: {
+	readonly actorId: TargetActorId;
 	readonly mode: 'fixture' | 'live';
-	readonly input: JobsCzActorInput;
+	readonly input: JobsCzActorInput | PraceZaRohemActorInput;
 }): Promise<StartScrapeResponse> {
 	const res = await fetch('/api/scrape/start', {
 		method: 'POST',
@@ -66,7 +72,7 @@ async function startBackgroundScrape(variables: {
 }
 
 function WorkbenchShell() {
-	const [state, setState] = createSignal(createInitialWorkbenchState());
+	const [state, setState] = createSignal<WorkbenchState>(createInitialWorkbenchState());
 	const [elapsedSeconds, setElapsedSeconds] = createSignal(0);
 
 	const dispatch = (action: WorkbenchAction) => {
@@ -105,49 +111,83 @@ function WorkbenchShell() {
 		},
 	);
 
-	// Debounced live Jobs.cz URL preview via @solid-primitives/scheduled
-	const triggerUrlCompile = debounce(async (input: JobsCzActorInput) => {
-		try {
-			const res = await fetch('/api/compile-urls', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify(input),
-			});
-			const data = await readJsonResponse<{
-				targets?: readonly { readonly url: string; readonly safe?: boolean }[];
-				languagePlan?: { readonly primary: 'cs' | 'en'; readonly alternate: 'cs' | 'en' };
-				error?: string;
-			}>(res);
-			dispatch({
-				type: 'SET_COMPILED_PREVIEW',
-				urls: (data.targets ?? []).map((t) => t.url),
-				primaryLanguage: data.languagePlan?.primary ?? 'cs',
-				alternateLanguage: data.languagePlan?.alternate ?? 'en',
-				error: null,
-			});
-		} catch (err) {
-			dispatch({
-				type: 'SET_COMPILED_PREVIEW',
-				urls: [],
-				primaryLanguage: 'cs',
-				alternateLanguage: 'en',
-				error: err instanceof Error ? err.message : 'Preview request failed.',
-			});
-		}
-	}, 150);
+	// Debounced live URL preview via @solid-primitives/scheduled
+	const triggerUrlCompile = debounce(
+		async (actorId: TargetActorId, input: JobsCzActorInput | PraceZaRohemActorInput) => {
+			try {
+				const res = await fetch('/api/compile-urls', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ actorId, input }),
+				});
+				if (actorId === 'prace-za-rohem') {
+					const data = await readJsonResponse<{
+						targets?: readonly { readonly url: string; readonly safe?: boolean }[];
+						estimatedNumFound?: number | null;
+						warning?: string | null;
+						error?: string;
+					}>(res);
+					dispatch({
+						type: 'SET_PZR_COMPILED_PREVIEW',
+						urls: (data.targets ?? []).map((t) => t.url),
+						estimatedNumFound: data.estimatedNumFound ?? null,
+						warning: data.warning ?? null,
+						error: null,
+					});
+					return;
+				}
+
+				const data = await readJsonResponse<{
+					targets?: readonly { readonly url: string; readonly safe?: boolean }[];
+					languagePlan?: { readonly primary: 'cs' | 'en'; readonly alternate: 'cs' | 'en' };
+					error?: string;
+				}>(res);
+				dispatch({
+					type: 'SET_COMPILED_PREVIEW',
+					urls: (data.targets ?? []).map((t) => t.url),
+					primaryLanguage: data.languagePlan?.primary ?? 'cs',
+					alternateLanguage: data.languagePlan?.alternate ?? 'en',
+					error: null,
+				});
+			} catch (err) {
+				const message = err instanceof Error ? err.message : 'Preview request failed.';
+				if (actorId === 'prace-za-rohem') {
+					dispatch({
+						type: 'SET_PZR_COMPILED_PREVIEW',
+						urls: [],
+						estimatedNumFound: null,
+						warning: null,
+						error: message,
+					});
+				} else {
+					dispatch({
+						type: 'SET_COMPILED_PREVIEW',
+						urls: [],
+						primaryLanguage: 'cs',
+						alternateLanguage: 'en',
+						error: message,
+					});
+				}
+			}
+		},
+		150,
+	);
 
 	onCleanup(() => triggerUrlCompile.clear());
 
-	const currentInput = createMemo(() => state().input);
+	const previewTriggerKey = createMemo(() => ({
+		actorId: state().activeActor,
+		input: state().input,
+	}));
 
 	createEffect(
-		() => currentInput(),
-		(input) => {
-			triggerUrlCompile(input);
+		() => previewTriggerKey(),
+		({ actorId, input }) => {
+			triggerUrlCompile(actorId, input);
 		},
 	);
 
-	const beginStatusPolling = (jobId: string, startedAt: number) => {
+	const beginStatusPolling = (actorId: TargetActorId, jobId: string, startedAt: number) => {
 		stopPolling();
 		setElapsedSeconds(0);
 		elapsedTimerId = window.setInterval(() => {
@@ -158,9 +198,11 @@ function WorkbenchShell() {
 			try {
 				const res = await fetch(`/api/scrape/status/${encodeURIComponent(jobId)}`);
 				const data = await readJsonResponse<ScrapeStatusResponse>(res);
+				const resolvedActor = data.actorId ?? actorId;
 				if (data.status === 'running') {
 					dispatch({
 						type: 'RUN_PROGRESS',
+						actorId: resolvedActor,
 						phase: data.phase,
 						pagesCrawled: data.pagesCrawled,
 						jobsDiscovered: data.jobsDiscovered,
@@ -173,6 +215,7 @@ function WorkbenchShell() {
 				if (data.status === 'succeeded' && data.telemetry) {
 					dispatch({
 						type: 'RUN_SUCCEEDED',
+						actorId: resolvedActor,
 						records: data.records,
 						telemetry: data.telemetry,
 						compiledUrls: data.compiledUrls,
@@ -180,6 +223,7 @@ function WorkbenchShell() {
 				} else {
 					dispatch({
 						type: 'RUN_FAILED',
+						actorId: resolvedActor,
 						message: data.error ?? 'Scrape execution failed.',
 					});
 				}
@@ -187,6 +231,7 @@ function WorkbenchShell() {
 				stopPolling();
 				dispatch({
 					type: 'RUN_FAILED',
+					actorId,
 					message: err instanceof Error ? err.message : 'Lost connection while polling scrape job.',
 				});
 			}
@@ -206,13 +251,14 @@ function WorkbenchShell() {
 			setElapsedSeconds(0);
 			dispatch({ type: 'RUN_STARTED', mode: vars.mode, startedAt: now });
 		},
-		onSuccess: (data) => {
-			beginStatusPolling(data.jobId, data.startedAt);
+		onSuccess: (data, vars) => {
+			beginStatusPolling(data.actorId ?? vars.actorId, data.jobId, data.startedAt);
 		},
-		onError: (err) => {
+		onError: (err, vars) => {
 			stopPolling();
 			dispatch({
 				type: 'RUN_FAILED',
+				actorId: vars.actorId,
 				message: err instanceof Error ? err.message : 'Network error starting extraction.',
 			});
 		},
@@ -222,9 +268,18 @@ function WorkbenchShell() {
 		const current = state();
 		if (current.jsonParseError || current.execution.status === 'running') return;
 		void scrapeMutation.mutate({
+			actorId: current.activeActor,
 			mode: current.runMode,
 			input: current.input,
 		});
+	};
+
+	const handleSwitchActor = (actorId: TargetActorId) => {
+		if (state().activeActor === actorId) return;
+		stopPolling();
+		triggerUrlCompile.clear();
+		setElapsedSeconds(0);
+		dispatch({ type: 'SWITCH_ACTOR', actorId });
 	};
 
 	// Keyboard shortcuts powered by @solid-primitives/keyboard
@@ -254,10 +309,12 @@ function WorkbenchShell() {
 			}}
 		>
 			<TopBar
+				activeActor={state().activeActor}
 				activeView={state().activeView}
 				recordCount={allRecords().length}
 				execution={state().execution}
 				elapsedSeconds={elapsedSeconds()}
+				onSwitchActor={handleSwitchActor}
 				onNavigate={(view) => dispatch({ type: 'NAVIGATE', view })}
 				onRunExtraction={handleRunExtraction}
 			/>
@@ -271,15 +328,10 @@ function WorkbenchShell() {
 				<Switch>
 					<Match when={state().activeView === 'workbench'}>
 						<WorkbenchView
-							input={state().input}
-							inputEditorMode={state().inputEditorMode}
-							rawJsonDraft={state().rawJsonDraft}
-							jsonParseError={state().jsonParseError}
-							runMode={state().runMode}
-							execution={state().execution}
+							state={state()}
 							elapsedSeconds={elapsedSeconds()}
-							compiledPreview={state().compiledPreview}
 							onPatchInput={(patch) => dispatch({ type: 'PATCH_INPUT', patch })}
+							onPatchPzrInput={(patch) => dispatch({ type: 'PATCH_PZR_INPUT', patch })}
 							onSetEditorMode={(mode) => dispatch({ type: 'SET_EDITOR_MODE', mode })}
 							onUpdateRawJson={(text) => dispatch({ type: 'UPDATE_RAW_JSON', text })}
 							onSetRunMode={(mode) => dispatch({ type: 'SET_RUN_MODE', mode })}

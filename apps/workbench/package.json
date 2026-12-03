@@ -10,10 +10,12 @@
     "dev": "node --env-file-if-exists=../../.env server.ts",
     "build": "vp build",
     "preview": "PORT=4173 NODE_ENV=production node --env-file-if-exists=../../.env server.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "verify:tla": "sh -c 'bunx tla-ts -deadlock src/workbench/specs/multiActorSwitch.tla.ts && rm -f src/workbench/specs/*.tla src/workbench/specs/*.cfg'"
   },
   "dependencies": {
     "@espoem/jobs-cz-actor": "workspace:*",
+    "@espoem/prace-za-rohem-actor": "workspace:*",
     "@fastify/middie": "^9.4.0",
     "@fastify/static": "^11.0.0",
     "@solid-primitives/keyboard": "2.1.0",

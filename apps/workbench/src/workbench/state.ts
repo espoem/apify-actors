@@ -7,6 +7,22 @@ import {
 	type SourceTemplate,
 	type WorkMode,
 } from '@espoem/jobs-cz-actor/contracts';
+import {
+	DEFAULT_PZR_ACTOR_INPUT,
+	type PraceZaRohemActorInput,
+	type PraceZaRohemJobRecord,
+	type PraceZaRohemRunTelemetrySummary,
+} from '@espoem/prace-za-rohem-actor/contracts';
+import {
+	canApplyActorScopedUpdate,
+	canOpenRecordInspector,
+	canStartScrapeRun,
+	exceedsPzrPaginationCeiling,
+	isCleanActorSwitchPostState,
+	shouldResetOnActorSwitch,
+} from './invariants.ts';
+
+export type TargetActorId = 'jobs-cz' | 'prace-za-rohem';
 
 export type ActiveView = 'workbench' | 'dataset' | 'api-modules' | 'architecture' | 'docs';
 
@@ -76,9 +92,27 @@ export interface DatasetFilters {
 	readonly sortBy: DatasetSortBy;
 }
 
-export interface WorkbenchState {
+export interface JobsCzCompiledPreview {
+	readonly actorId: 'jobs-cz';
+	readonly urls: readonly string[];
+	readonly primaryLanguage: ResolvedLanguage;
+	readonly alternateLanguage: ResolvedLanguage;
+	readonly error: string | null;
+}
+
+export interface PraceZaRohemCompiledPreview {
+	readonly actorId: 'prace-za-rohem';
+	readonly urls: readonly string[];
+	readonly estimatedNumFound: number | null;
+	readonly exceedsPaginationCeiling: boolean;
+	readonly warning: string | null;
+	readonly error: string | null;
+}
+
+export type CompiledPreviewState = JobsCzCompiledPreview | PraceZaRohemCompiledPreview;
+
+interface WorkbenchStateBase {
 	readonly activeView: ActiveView;
-	readonly input: JobsCzActorInput;
 	readonly inputEditorMode: 'form' | 'json';
 	readonly rawJsonDraft: string;
 	readonly jsonParseError: string | null;
@@ -88,19 +122,29 @@ export interface WorkbenchState {
 	readonly inspector: InspectorState;
 	readonly activeDocSlug: DocSlug;
 	readonly docCache: Readonly<Record<string, DocLoadState>>;
-	readonly compiledPreview: {
-		readonly urls: readonly string[];
-		readonly primaryLanguage: ResolvedLanguage;
-		readonly alternateLanguage: ResolvedLanguage;
-		readonly error: string | null;
-	};
 }
 
+export interface JobsCzWorkbenchState extends WorkbenchStateBase {
+	readonly activeActor: 'jobs-cz';
+	readonly input: JobsCzActorInput;
+	readonly compiledPreview: JobsCzCompiledPreview;
+}
+
+export interface PraceZaRohemWorkbenchState extends WorkbenchStateBase {
+	readonly activeActor: 'prace-za-rohem';
+	readonly input: PraceZaRohemActorInput;
+	readonly compiledPreview: PraceZaRohemCompiledPreview;
+}
+
+export type WorkbenchState = JobsCzWorkbenchState | PraceZaRohemWorkbenchState;
+
 export type WorkbenchAction =
+	| { readonly type: 'SWITCH_ACTOR'; readonly actorId: TargetActorId }
 	| { readonly type: 'NAVIGATE'; readonly view: ActiveView }
 	| { readonly type: 'SET_RUN_MODE'; readonly mode: 'fixture' | 'live' }
 	| { readonly type: 'SET_EDITOR_MODE'; readonly mode: 'form' | 'json' }
 	| { readonly type: 'PATCH_INPUT'; readonly patch: Partial<JobsCzActorInput> }
+	| { readonly type: 'PATCH_PZR_INPUT'; readonly patch: Partial<PraceZaRohemActorInput> }
 	| { readonly type: 'UPDATE_RAW_JSON'; readonly text: string }
 	| { readonly type: 'RESET_INPUT' }
 	| {
@@ -110,9 +154,17 @@ export type WorkbenchAction =
 			readonly alternateLanguage: ResolvedLanguage;
 			readonly error: string | null;
 	  }
+	| {
+			readonly type: 'SET_PZR_COMPILED_PREVIEW';
+			readonly urls: readonly string[];
+			readonly estimatedNumFound: number | null;
+			readonly warning: string | null;
+			readonly error: string | null;
+	  }
 	| { readonly type: 'RUN_STARTED'; readonly mode: 'fixture' | 'live'; readonly startedAt: number }
 	| {
 			readonly type: 'RUN_PROGRESS';
+			readonly actorId?: TargetActorId;
 			readonly phase: string;
 			readonly pagesCrawled: number;
 			readonly jobsDiscovered: number;
@@ -121,11 +173,12 @@ export type WorkbenchAction =
 	  }
 	| {
 			readonly type: 'RUN_SUCCEEDED';
+			readonly actorId?: TargetActorId;
 			readonly records: readonly NormalizedJobRecord[];
 			readonly telemetry: RunTelemetrySummary;
 			readonly compiledUrls: readonly string[];
 	  }
-	| { readonly type: 'RUN_FAILED'; readonly message: string }
+	| { readonly type: 'RUN_FAILED'; readonly actorId?: TargetActorId; readonly message: string }
 	| { readonly type: 'CLEAR_DATASET' }
 	| { readonly type: 'PATCH_DATASET_FILTERS'; readonly patch: Partial<DatasetFilters> }
 	| { readonly type: 'OPEN_INSPECTOR'; readonly jobId: string }
@@ -150,8 +203,49 @@ export const INITIAL_DATASET_FILTERS: DatasetFilters = {
 	sortBy: 'salaryDesc',
 };
 
-export function createInitialWorkbenchState(): WorkbenchState {
+export const DEFAULT_JOBS_CZ_PREVIEW: JobsCzCompiledPreview = {
+	actorId: 'jobs-cz',
+	urls: [
+		'https://www.jobs.cz/prace/praha/?q%5B%5D=TypeScript&locality%5Bradius%5D=20&date=14d&sort=date',
+		'https://www.jobs.cz/en/jobs/prague/?q%5B%5D=TypeScript&locality%5Bradius%5D=20&date=14d&sort=date',
+	],
+	primaryLanguage: 'cs',
+	alternateLanguage: 'en',
+	error: null,
+};
+
+export const DEFAULT_PZR_PREVIEW: PraceZaRohemCompiledPreview = {
+	actorId: 'prace-za-rohem',
+	urls: [
+		'https://www.pracezarohem.cz/backend-api/web/search/for_web?language=cs&start=0&limit=50&sort=time',
+	],
+	estimatedNumFound: null,
+	exceedsPaginationCeiling: false,
+	warning: null,
+	error: null,
+};
+
+export function createInitialWorkbenchState(actorId: TargetActorId = 'jobs-cz'): WorkbenchState {
+	if (actorId === 'prace-za-rohem') {
+		return {
+			activeActor: 'prace-za-rohem',
+			activeView: 'workbench',
+			input: DEFAULT_PZR_ACTOR_INPUT,
+			inputEditorMode: 'form',
+			rawJsonDraft: JSON.stringify(DEFAULT_PZR_ACTOR_INPUT, null, '\t'),
+			jsonParseError: null,
+			runMode: 'fixture',
+			execution: { status: 'idle' },
+			datasetFilters: INITIAL_DATASET_FILTERS,
+			inspector: { status: 'closed' },
+			activeDocSlug: 'setup',
+			docCache: {},
+			compiledPreview: DEFAULT_PZR_PREVIEW,
+		};
+	}
+
 	return {
+		activeActor: 'jobs-cz',
 		activeView: 'workbench',
 		input: DEFAULT_ACTOR_INPUT,
 		inputEditorMode: 'form',
@@ -163,20 +257,156 @@ export function createInitialWorkbenchState(): WorkbenchState {
 		inspector: { status: 'closed' },
 		activeDocSlug: 'setup',
 		docCache: {},
-		compiledPreview: {
-			urls: [
-				'https://www.jobs.cz/prace/praha/?q%5B%5D=TypeScript&locality%5Bradius%5D=20&date=14d&sort=date',
-				'https://www.jobs.cz/en/jobs/prague/?q%5B%5D=TypeScript&locality%5Bradius%5D=20&date=14d&sort=date',
-			],
-			primaryLanguage: 'cs',
-			alternateLanguage: 'en',
-			error: null,
-		},
+		compiledPreview: DEFAULT_JOBS_CZ_PREVIEW,
 	};
+}
+
+export function adaptPzrRecordToWorkbenchRecord(
+	record: PraceZaRohemJobRecord,
+): NormalizedJobRecord {
+	const jobPropertyTags = Object.entries(record.jobProperties).map(
+		([label, value]) => `${label}: ${value}`,
+	);
+	const benefits = [
+		...jobPropertyTags,
+		...(record.distanceLabel ? [`Distance: ${record.distanceLabel}`] : []),
+		...(record.atmoskop?.stars !== null && record.atmoskop?.stars !== undefined
+			? [`Atmoskop: ${record.atmoskop.stars}/5`]
+			: []),
+	];
+
+	return {
+		jobId: record.jobId,
+		url: record.url,
+		canonicalUrl: record.canonicalUrl,
+		applyUrl: record.canonicalUrl,
+		title: record.title,
+		company: record.company,
+		companyUrl: record.companyUrl,
+		location: record.location,
+		localityRegion: record.sourceRegion ?? record.locationDetail,
+		workMode: 'on-site',
+		employmentTypes: [...record.employmentTypes],
+		salaryRaw: record.salaryRaw,
+		salaryMin: record.salaryMin,
+		salaryMax: record.salaryMax,
+		salaryCurrency: record.salaryCurrency,
+		salaryPeriod: record.salaryPeriod,
+		publishedAt: record.publishedAt,
+		updatedAt: record.publishedAt,
+		publishedRelativeRaw: record.ageGroupLabel,
+		validThrough: record.validThrough,
+		status: record.valid ? 'active' : 'expired',
+		descriptionText: record.descriptionText,
+		benefits,
+		requiredLanguages: [],
+		requiredEducation:
+			record.requiredEducation === 'apprenticeship' ? 'vocational' : record.requiredEducation,
+		categories: record.sourceQuery ? [record.sourceQuery] : [],
+		contactEmails: [...record.contactEmails],
+		contactPhones: [...record.contactPhones],
+		contactName: record.contactName,
+		isExternalAts: false,
+		sourceTemplate: 'jobs-standard',
+		languageMutation: 'cs',
+		latitude: record.latitude,
+		longitude: record.longitude,
+		scrapedAt: record.scrapedAt,
+	};
+}
+
+export function adaptPzrTelemetryToWorkbenchTelemetry(
+	telemetry: PraceZaRohemRunTelemetrySummary,
+	contactsFound: number,
+): RunTelemetrySummary {
+	return {
+		runId: telemetry.runId,
+		mode: telemetry.mode,
+		startedAt: telemetry.startedAt,
+		finishedAt: telemetry.finishedAt,
+		durationMs: telemetry.durationMs,
+		pagesCrawled: telemetry.pagesFetched,
+		jobsDiscovered:
+			telemetry.jobsExtracted + telemetry.duplicatesSkipped + telemetry.filteredOutCount,
+		jobsExtracted: telemetry.jobsExtracted,
+		jobsDeduplicated: telemetry.duplicatesSkipped,
+		jobsFilteredOut: telemetry.filteredOutCount,
+		externalAtsVisited: telemetry.detailsFetched,
+		contactsFound,
+		rateLimitEvents: telemetry.rateLimitEvents,
+		securityBlockedUrls: 0,
+		fallbackLanguageTriggered: false,
+		templateBreakdown: {
+			'json-ld': 0,
+			'jobs-standard': telemetry.jobsExtracted,
+			'branded-microsite': 0,
+			'external-ats': 0,
+		},
+		languageBreakdown: {
+			cs: telemetry.jobsExtracted,
+			en: 0,
+		},
+		ppeCharges: telemetry.ppe,
+		warnings: telemetry.warnings,
+	};
+}
+
+function buildResetActorState(state: WorkbenchState, actorId: TargetActorId): WorkbenchState {
+	const base: WorkbenchStateBase = {
+		activeView: state.activeView,
+		inputEditorMode: state.inputEditorMode,
+		rawJsonDraft:
+			actorId === 'prace-za-rohem'
+				? JSON.stringify(DEFAULT_PZR_ACTOR_INPUT, null, '\t')
+				: JSON.stringify(DEFAULT_ACTOR_INPUT, null, '\t'),
+		jsonParseError: null,
+		runMode: 'fixture',
+		execution: { status: 'idle' },
+		datasetFilters: INITIAL_DATASET_FILTERS,
+		inspector: { status: 'closed' },
+		activeDocSlug: state.activeDocSlug,
+		docCache: state.docCache,
+	};
+
+	const nextState: WorkbenchState =
+		actorId === 'prace-za-rohem'
+			? {
+					...base,
+					activeActor: 'prace-za-rohem',
+					input: DEFAULT_PZR_ACTOR_INPUT,
+					compiledPreview: DEFAULT_PZR_PREVIEW,
+				}
+			: {
+					...base,
+					activeActor: 'jobs-cz',
+					input: DEFAULT_ACTOR_INPUT,
+					compiledPreview: DEFAULT_JOBS_CZ_PREVIEW,
+				};
+
+	if (
+		!isCleanActorSwitchPostState(
+			nextState.execution.status === 'idle',
+			nextState.inspector.status === 'closed',
+			nextState.jsonParseError === null,
+			nextState.compiledPreview.actorId === nextState.activeActor,
+			selectAllRecords(nextState).length,
+		)
+	) {
+		throw new Error(`Actor switch invariant violated for target actor "${actorId}".`);
+	}
+
+	return nextState;
 }
 
 export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction): WorkbenchState {
 	switch (action.type) {
+		case 'SWITCH_ACTOR': {
+			if (!shouldResetOnActorSwitch(state.activeActor, action.actorId)) {
+				return state;
+			}
+			return buildResetActorState(state, action.actorId);
+		}
+
 		case 'NAVIGATE':
 			return {
 				...state,
@@ -200,7 +430,19 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
 			};
 
 		case 'PATCH_INPUT': {
+			if (state.activeActor !== 'jobs-cz') return state;
 			const nextInput: JobsCzActorInput = { ...state.input, ...action.patch };
+			return {
+				...state,
+				input: nextInput,
+				rawJsonDraft: JSON.stringify(nextInput, null, '\t'),
+				jsonParseError: null,
+			};
+		}
+
+		case 'PATCH_PZR_INPUT': {
+			if (state.activeActor !== 'prace-za-rohem') return state;
+			const nextInput: PraceZaRohemActorInput = { ...state.input, ...action.patch };
 			return {
 				...state,
 				input: nextInput,
@@ -211,7 +453,7 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
 
 		case 'UPDATE_RAW_JSON': {
 			try {
-				const parsed = JSON.parse(action.text) as Partial<JobsCzActorInput>;
+				const parsed: unknown = JSON.parse(action.text);
 				if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
 					return {
 						...state,
@@ -219,10 +461,18 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
 						jsonParseError: 'JSON payload must be an object.',
 					};
 				}
+				if (state.activeActor === 'prace-za-rohem') {
+					return {
+						...state,
+						rawJsonDraft: action.text,
+						input: { ...DEFAULT_PZR_ACTOR_INPUT, ...(parsed as Partial<PraceZaRohemActorInput>) },
+						jsonParseError: null,
+					};
+				}
 				return {
 					...state,
 					rawJsonDraft: action.text,
-					input: { ...DEFAULT_ACTOR_INPUT, ...parsed },
+					input: { ...DEFAULT_ACTOR_INPUT, ...(parsed as Partial<JobsCzActorInput>) },
 					jsonParseError: null,
 				};
 			} catch (err) {
@@ -235,6 +485,14 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
 		}
 
 		case 'RESET_INPUT':
+			if (state.activeActor === 'prace-za-rohem') {
+				return {
+					...state,
+					input: DEFAULT_PZR_ACTOR_INPUT,
+					rawJsonDraft: JSON.stringify(DEFAULT_PZR_ACTOR_INPUT, null, '\t'),
+					jsonParseError: null,
+				};
+			}
 			return {
 				...state,
 				input: DEFAULT_ACTOR_INPUT,
@@ -243,9 +501,11 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
 			};
 
 		case 'SET_COMPILED_PREVIEW':
+			if (state.activeActor !== 'jobs-cz') return state;
 			return {
 				...state,
 				compiledPreview: {
+					actorId: 'jobs-cz',
 					urls: action.urls,
 					primaryLanguage: action.primaryLanguage,
 					alternateLanguage: action.alternateLanguage,
@@ -253,18 +513,43 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
 				},
 			};
 
+		case 'SET_PZR_COMPILED_PREVIEW': {
+			if (state.activeActor !== 'prace-za-rohem') return state;
+			const exceedsCeiling =
+				action.estimatedNumFound !== null &&
+				exceedsPzrPaginationCeiling(action.estimatedNumFound, state.input.partitionByRegion);
+			return {
+				...state,
+				compiledPreview: {
+					actorId: 'prace-za-rohem',
+					urls: action.urls,
+					estimatedNumFound: action.estimatedNumFound,
+					exceedsPaginationCeiling: exceedsCeiling,
+					warning: action.warning,
+					error: action.error,
+				},
+			};
+		}
+
 		case 'RUN_STARTED': {
+			if (!canStartScrapeRun(state.jsonParseError !== null, state.execution.status === 'running')) {
+				return state;
+			}
 			const existingRecords =
 				state.execution.status === 'succeeded' || state.execution.status === 'running'
 					? state.execution.records
 					: [];
+			const actorLabel = state.activeActor === 'prace-za-rohem' ? 'Práce za Rohem' : 'Jobs.cz';
 			return {
 				...state,
 				execution: {
 					status: 'running',
 					mode: action.mode,
 					startedAt: action.startedAt,
-					phase: action.mode === 'live' ? 'Fetching Jobs.cz search pages' : 'Scraping fixtures',
+					phase:
+						action.mode === 'live'
+							? `Fetching ${actorLabel} search pages`
+							: `Scraping ${actorLabel} fixtures`,
 					pagesCrawled: 0,
 					jobsDiscovered: 0,
 					jobsExtracted: 0,
@@ -274,6 +559,9 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
 		}
 
 		case 'RUN_PROGRESS': {
+			if (action.actorId && !canApplyActorScopedUpdate(state.activeActor, action.actorId)) {
+				return state;
+			}
 			if (state.execution.status !== 'running') return state;
 			return {
 				...state,
@@ -289,6 +577,9 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
 		}
 
 		case 'RUN_SUCCEEDED':
+			if (action.actorId && !canApplyActorScopedUpdate(state.activeActor, action.actorId)) {
+				return state;
+			}
 			return {
 				...state,
 				execution: {
@@ -300,6 +591,9 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
 			};
 
 		case 'RUN_FAILED':
+			if (action.actorId && !canApplyActorScopedUpdate(state.activeActor, action.actorId)) {
+				return state;
+			}
 			return {
 				...state,
 				execution: {
@@ -323,6 +617,9 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
 			};
 
 		case 'OPEN_INSPECTOR':
+			if (!canOpenRecordInspector(selectAllRecords(state).length)) {
+				return state;
+			}
 			return {
 				...state,
 				inspector: { status: 'open', jobId: action.jobId, tab: 'overview' },

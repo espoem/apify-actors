@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { runJobsCzScrape } from '@espoem/jobs-cz-actor';
 import type { NormalizedJobRecord } from '@espoem/jobs-cz-actor/contracts';
+import { DEFAULT_PZR_ACTOR_INPUT, runPraceZaRohemScrape } from '@espoem/prace-za-rohem-actor';
 import {
+	DEFAULT_JOBS_CZ_PREVIEW,
+	DEFAULT_PZR_PREVIEW,
+	INITIAL_DATASET_FILTERS,
+	adaptPzrRecordToWorkbenchRecord,
+	adaptPzrTelemetryToWorkbenchTelemetry,
 	createInitialWorkbenchState,
 	effectiveUpdatedAt,
 	formatSalaryPeriodSuffix,
 	normalizedMonthlySalary,
+	selectAllRecords,
 	selectFilteredRecords,
 	selectInspectedRecord,
 	sortByToTableSorting,
@@ -459,5 +466,156 @@ describe('Workbench Explicit State Machine', () => {
 			'updated-only',
 			'scraped-fallback',
 		]);
+	});
+
+	it('resets execution, inspector, preview, jsonParseError, and runMode on SWITCH_ACTOR with zero cross-actor bleed', async () => {
+		const jobsResult = await runJobsCzScrape({
+			searchQueries: ['TypeScript'],
+			locations: ['Praha'],
+		});
+		let state = createInitialWorkbenchState();
+		expect(state.activeActor).toBe('jobs-cz');
+		expect(state.runMode).toBe('fixture');
+
+		state = workbenchReducer(state, { type: 'SET_RUN_MODE', mode: 'live' });
+		state = workbenchReducer(state, { type: 'UPDATE_RAW_JSON', text: '{ broken json' });
+		state = workbenchReducer(state, {
+			type: 'RUN_SUCCEEDED',
+			actorId: 'jobs-cz',
+			records: jobsResult.records,
+			telemetry: jobsResult.telemetry,
+			compiledUrls: jobsResult.compiledUrls,
+		});
+		state = workbenchReducer(state, { type: 'OPEN_INSPECTOR', jobId: jobsResult.records[0].jobId });
+		state = workbenchReducer(state, {
+			type: 'PATCH_DATASET_FILTERS',
+			patch: { search: 'TypeScript', contactsOnly: true },
+		});
+
+		expect(state.execution.status).toBe('succeeded');
+		expect(state.inspector.status).toBe('open');
+		expect(state.jsonParseError).not.toBeNull();
+		expect(state.runMode).toBe('live');
+
+		// Switch from jobs-cz -> prace-za-rohem
+		state = workbenchReducer(state, { type: 'SWITCH_ACTOR', actorId: 'prace-za-rohem' });
+		expect(state.activeActor).toBe('prace-za-rohem');
+		expect(state.execution).toEqual({ status: 'idle' });
+		expect(state.inspector).toEqual({ status: 'closed' });
+		expect(state.compiledPreview).toEqual(DEFAULT_PZR_PREVIEW);
+		expect(state.jsonParseError).toBeNull();
+		expect(state.runMode).toBe('fixture');
+		expect(state.datasetFilters).toEqual(INITIAL_DATASET_FILTERS);
+		expect(selectAllRecords(state)).toHaveLength(0);
+		expect(state.input).toEqual(DEFAULT_PZR_ACTOR_INPUT);
+
+		// Switching to the same actor is a no-op
+		const sameActorRef = workbenchReducer(state, {
+			type: 'SWITCH_ACTOR',
+			actorId: 'prace-za-rohem',
+		});
+		expect(sameActorRef).toBe(state);
+
+		// Late jobs-cz async responses are ignored while prace-za-rohem is active
+		const afterStalePreview = workbenchReducer(state, {
+			type: 'SET_COMPILED_PREVIEW',
+			urls: ['https://www.jobs.cz/prace/praha/'],
+			primaryLanguage: 'cs',
+			alternateLanguage: 'en',
+			error: null,
+		});
+		expect(afterStalePreview).toBe(state);
+
+		const afterStaleRun = workbenchReducer(state, {
+			type: 'RUN_SUCCEEDED',
+			actorId: 'jobs-cz',
+			records: jobsResult.records,
+			telemetry: jobsResult.telemetry,
+			compiledUrls: jobsResult.compiledUrls,
+		});
+		expect(afterStaleRun).toBe(state);
+
+		// Patch Práce za Rohem input and verify pagination ceiling preview
+		state = workbenchReducer(state, {
+			type: 'PATCH_PZR_INPUT',
+			patch: {
+				regions: ['hlavni-mesto-praha'],
+				radiusKm: 35,
+				extractContacts: true,
+				includeCompanyInfo: true,
+				includeEmployerRating: true,
+				maxItems: 6000,
+			},
+		});
+		expect(state.activeActor).toBe('prace-za-rohem');
+		if (state.activeActor === 'prace-za-rohem') {
+			expect(state.input.radiusKm).toBe(35);
+			expect(state.input.extractContacts).toBe(true);
+		}
+
+		state = workbenchReducer(state, {
+			type: 'SET_PZR_COMPILED_PREVIEW',
+			urls: [
+				'https://www.pracezarohem.cz/backend-api/web/search/for_web?language=cs&start=0&limit=50',
+			],
+			estimatedNumFound: 6000,
+			warning: 'Pagination ceiling exceeded',
+			error: null,
+		});
+		expect(state.compiledPreview.actorId).toBe('prace-za-rohem');
+		if (state.compiledPreview.actorId === 'prace-za-rohem') {
+			expect(state.compiledPreview.exceedsPaginationCeiling).toBe(true);
+			expect(state.compiledPreview.warning).toBe('Pagination ceiling exceeded');
+		}
+
+		// Enable partitionByRegion -> ceiling warning clears
+		state = workbenchReducer(state, {
+			type: 'PATCH_PZR_INPUT',
+			patch: { partitionByRegion: true },
+		});
+		state = workbenchReducer(state, {
+			type: 'SET_PZR_COMPILED_PREVIEW',
+			urls: [
+				'https://www.pracezarohem.cz/backend-api/web/search/for_web?language=cs&start=0&limit=50',
+			],
+			estimatedNumFound: 6000,
+			warning: null,
+			error: null,
+		});
+		if (state.compiledPreview.actorId === 'prace-za-rohem') {
+			expect(state.compiledPreview.exceedsPaginationCeiling).toBe(false);
+		}
+
+		// Switch back to jobs-cz -> clean reset
+		state = workbenchReducer(state, { type: 'SWITCH_ACTOR', actorId: 'jobs-cz' });
+		expect(state.activeActor).toBe('jobs-cz');
+		expect(state.execution).toEqual({ status: 'idle' });
+		expect(state.inspector).toEqual({ status: 'closed' });
+		expect(state.compiledPreview).toEqual(DEFAULT_JOBS_CZ_PREVIEW);
+		expect(state.jsonParseError).toBeNull();
+		expect(state.runMode).toBe('fixture');
+	});
+
+	it('adapts Práce za Rohem fixture records and telemetry for Workbench dataset inspection', async () => {
+		const pzrResult = await runPraceZaRohemScrape(
+			{ ...DEFAULT_PZR_ACTOR_INPUT, extractContacts: true },
+			{ mode: 'fixture', sleepImpl: async () => {} },
+		);
+		expect(pzrResult.records.length).toBeGreaterThan(0);
+
+		const adaptedRecords = pzrResult.records.map(adaptPzrRecordToWorkbenchRecord);
+		const adaptedTelemetry = adaptPzrTelemetryToWorkbenchTelemetry(pzrResult.telemetry, 1);
+
+		let state = createInitialWorkbenchState('prace-za-rohem');
+		state = workbenchReducer(state, {
+			type: 'RUN_SUCCEEDED',
+			actorId: 'prace-za-rohem',
+			records: adaptedRecords,
+			telemetry: adaptedTelemetry,
+			compiledUrls: pzrResult.compiledUrls,
+		});
+		expect(selectAllRecords(state)).toHaveLength(pzrResult.records.length);
+		expect(adaptedRecords[0].languageMutation).toBe('cs');
+		expect(adaptedTelemetry.jobsExtracted).toBe(pzrResult.records.length);
 	});
 });

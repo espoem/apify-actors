@@ -17,24 +17,21 @@ import type {
 	SortOrder,
 	WorkMode,
 } from '@espoem/jobs-cz-actor/contracts';
-import type { ExecutionState } from '../state.ts';
+import type { PraceZaRohemActorInput } from '@espoem/prace-za-rohem-actor/contracts';
+import type {
+	CompiledPreviewState,
+	ExecutionState,
+	TargetActorId,
+	WorkbenchState,
+} from '../state.ts';
 import { IconArrowRight, IconPlay, IconRotateCcw } from './Icons.tsx';
+import { PraceZaRohemForm } from './PraceZaRohemForm.tsx';
 
 interface WorkbenchViewProps {
-	readonly input: JobsCzActorInput;
-	readonly inputEditorMode: 'form' | 'json';
-	readonly rawJsonDraft: string;
-	readonly jsonParseError: string | null;
-	readonly runMode: 'fixture' | 'live';
-	readonly execution: ExecutionState;
+	readonly state: WorkbenchState;
 	readonly elapsedSeconds: number;
-	readonly compiledPreview: {
-		readonly urls: readonly string[];
-		readonly primaryLanguage: 'cs' | 'en';
-		readonly alternateLanguage: 'cs' | 'en';
-		readonly error: string | null;
-	};
 	readonly onPatchInput: (patch: Partial<JobsCzActorInput>) => void;
+	readonly onPatchPzrInput: (patch: Partial<PraceZaRohemActorInput>) => void;
 	readonly onSetEditorMode: (mode: 'form' | 'json') => void;
 	readonly onUpdateRawJson: (text: string) => void;
 	readonly onSetRunMode: (mode: 'fixture' | 'live') => void;
@@ -215,10 +212,13 @@ function buildMetricsList(execution: ExecutionState, elapsedSeconds: number) {
 }
 
 function WorkbenchHeader(props: {
+	readonly activeActor: TargetActorId;
 	readonly runMode: 'fixture' | 'live';
 	readonly onSetRunMode: (mode: 'fixture' | 'live') => void;
 	readonly onResetInput: () => void;
 }) {
+	const isPzr = () => props.activeActor === 'prace-za-rohem';
+
 	return (
 		<div class="flex flex-wrap items-end justify-between gap-4">
 			<div class="space-y-1.5">
@@ -230,11 +230,14 @@ function WorkbenchHeader(props: {
 						color: 'var(--wb-ink)',
 					}}
 				>
-					Actor Input &amp; Extraction Workbench
+					{isPzr()
+						? 'Práce za Rohem Geo & API Workbench'
+						: 'Jobs.cz Actor Input & Extraction Workbench'}
 				</h1>
 				<p class="text-[14px] max-w-2xl" style={{ color: 'var(--wb-ink-muted)' }}>
-					Configure full Jobs.cz faceted search parameters or direct URLs across Czech and English
-					mutations, preview compiled targets, and execute the Effect v4 pipeline.
+					{isPzr()
+						? 'Configure Práce za Rohem geo/radius, 14 Czech regions, native filters, and opt-in GDPR/PPE enrichments against /backend-api/web/search/for_web.'
+						: 'Configure full Jobs.cz faceted search parameters or direct URLs across Czech and English mutations, preview compiled targets, and execute the Effect v4 pipeline.'}
 				</p>
 			</div>
 
@@ -273,7 +276,7 @@ function WorkbenchHeader(props: {
 							color: props.runMode === 'live' ? 'var(--wb-accent)' : 'var(--wb-ink-muted)',
 						}}
 					>
-						Live Jobs.cz HTTP
+						{isPzr() ? 'Live Práce za Rohem API' : 'Live Jobs.cz HTTP'}
 					</button>
 				</div>
 
@@ -297,12 +300,10 @@ function WorkbenchHeader(props: {
 }
 
 function InputContractPanel(props: {
-	readonly input: JobsCzActorInput;
-	readonly inputEditorMode: 'form' | 'json';
-	readonly rawJsonDraft: string;
-	readonly jsonParseError: string | null;
+	readonly state: WorkbenchState;
 	readonly spacious?: boolean;
 	readonly onPatchInput: (patch: Partial<JobsCzActorInput>) => void;
+	readonly onPatchPzrInput: (patch: Partial<PraceZaRohemActorInput>) => void;
 	readonly onSetEditorMode: (mode: 'form' | 'json') => void;
 	readonly onUpdateRawJson: (text: string) => void;
 }) {
@@ -326,7 +327,9 @@ function InputContractPanel(props: {
 					class="text-[14px] font-semibold"
 					style={{ 'font-family': 'var(--wb-font-display)', color: 'var(--wb-ink)' }}
 				>
-					Actor Input Contract
+					{props.state.activeActor === 'prace-za-rohem'
+						? 'Práce za Rohem Input Contract'
+						: 'Jobs.cz Input Contract'}
 				</h2>
 				<div class="flex items-center gap-1">
 					<For each={['form', 'json'] as const}>
@@ -338,11 +341,13 @@ function InputContractPanel(props: {
 								style={{
 									'border-radius': 'var(--wb-radius)',
 									'background-color':
-										props.inputEditorMode === mode ? 'var(--wb-surface)' : 'transparent',
+										props.state.inputEditorMode === mode ? 'var(--wb-surface)' : 'transparent',
 									'border-color':
-										props.inputEditorMode === mode ? 'var(--wb-accent)' : 'transparent',
+										props.state.inputEditorMode === mode ? 'var(--wb-accent)' : 'transparent',
 									color:
-										props.inputEditorMode === mode ? 'var(--wb-accent)' : 'var(--wb-ink-muted)',
+										props.state.inputEditorMode === mode
+											? 'var(--wb-accent)'
+											: 'var(--wb-ink-muted)',
 								}}
 							>
 								{mode === 'form' ? 'Form Builder' : 'JSON Payload'}
@@ -353,11 +358,11 @@ function InputContractPanel(props: {
 			</div>
 
 			<Show
-				when={props.inputEditorMode === 'form'}
+				when={props.state.inputEditorMode === 'form'}
 				fallback={
 					<div class={props.spacious ? 'p-6 space-y-3' : 'p-5 space-y-3'}>
 						<textarea
-							value={props.rawJsonDraft}
+							value={props.state.rawJsonDraft}
 							onInput={(e) => props.onUpdateRawJson(e.currentTarget.value)}
 							rows={20}
 							spellcheck={false}
@@ -365,7 +370,7 @@ function InputContractPanel(props: {
 							style={INPUT_STYLE}
 							aria-label="Actor input JSON"
 						/>
-						<Show when={props.jsonParseError}>
+						<Show when={props.state.jsonParseError}>
 							{(err) => (
 								<p class="text-[12px] font-medium" style={{ color: 'var(--wb-danger)' }}>
 									JSON validation error: {err()}
@@ -375,383 +380,408 @@ function InputContractPanel(props: {
 					</div>
 				}
 			>
-				<div class={props.spacious ? 'p-6 space-y-6' : 'p-5 space-y-5'}>
-					<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-						<div class="space-y-1.5">
-							<label for="wb-keywords" class="block text-[12px] font-medium" style={LABEL_STYLE}>
-								Search Queries (comma-separated)
-							</label>
-							<CommaListInput
-								id="wb-keywords"
-								values={props.input.searchQueries}
-								placeholder="TypeScript, Platform Engineer"
-								onChangeList={(searchQueries) => props.onPatchInput({ searchQueries })}
+				<Switch>
+					<Match when={props.state.activeActor === 'prace-za-rohem' ? props.state.input : null}>
+						{(pzrInput) => (
+							<PraceZaRohemForm
+								input={pzrInput()}
+								spacious={props.spacious}
+								onPatchInput={props.onPatchPzrInput}
 							/>
-						</div>
-
-						<div class="space-y-1.5">
-							<label for="wb-locations" class="block text-[12px] font-medium" style={LABEL_STYLE}>
-								Locations (Czech or English slugs)
-							</label>
-							<CommaListInput
-								id="wb-locations"
-								values={props.input.locations}
-								placeholder="Praha, Brno, Olomouc"
-								onChangeList={(locations) => props.onPatchInput({ locations })}
+						)}
+					</Match>
+					<Match when={props.state.activeActor === 'jobs-cz' ? props.state.input : null}>
+						{(jobsInput) => (
+							<JobsCzInputForm
+								input={jobsInput()}
+								spacious={props.spacious}
+								onPatchInput={props.onPatchInput}
 							/>
-						</div>
-					</div>
-
-					<div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-						<div class="space-y-1.5">
-							<label for="wb-lang" class="block text-[12px] font-medium" style={LABEL_STYLE}>
-								Language Mutation
-							</label>
-							<select
-								id="wb-lang"
-								value={props.input.languageMutation}
-								onChange={(e) =>
-									props.onPatchInput({
-										languageMutation: e.currentTarget.value as LanguageMutation,
-									})
-								}
-								class="w-full px-3 py-2 text-[13px] border"
-								style={INPUT_STYLE}
-							>
-								<option value="auto">Auto (CS + EN)</option>
-								<option value="cs">Czech (/prace/)</option>
-								<option value="en">English (/en/jobs/)</option>
-							</select>
-						</div>
-
-						<div class="space-y-1.5">
-							<label for="wb-window" class="block text-[12px] font-medium" style={LABEL_STYLE}>
-								Published Window
-							</label>
-							<select
-								id="wb-window"
-								value={String(props.input.publishedWithinDays)}
-								onChange={(e) =>
-									props.onPatchInput({
-										publishedWithinDays: Number(e.currentTarget.value) || 0,
-									})
-								}
-								class="w-full px-3 py-2 text-[13px] border"
-								style={INPUT_STYLE}
-							>
-								<option value="0">Any time</option>
-								<option value="1">Last 24 hours</option>
-								<option value="3">Last 3 days</option>
-								<option value="7">Last 7 days</option>
-								<option value="14">Last 14 days</option>
-								<option value="30">Last 30 days</option>
-							</select>
-						</div>
-
-						<div class="space-y-1.5">
-							<label for="wb-sort" class="block text-[12px] font-medium" style={LABEL_STYLE}>
-								Search Sort Order
-							</label>
-							<select
-								id="wb-sort"
-								value={props.input.sortBy}
-								onChange={(e) => props.onPatchInput({ sortBy: e.currentTarget.value as SortOrder })}
-								class="w-full px-3 py-2 text-[13px] border"
-								style={INPUT_STYLE}
-							>
-								<option value="relevance">Relevance</option>
-								<option value="date">Newest first</option>
-								<option value="salary">Highest salary</option>
-							</select>
-						</div>
-					</div>
-
-					<div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-						<div class="space-y-1.5">
-							<label for="wb-salary" class="block text-[12px] font-medium" style={LABEL_STYLE}>
-								Min Monthly Salary
-							</label>
-							<input
-								id="wb-salary"
-								type="number"
-								min={0}
-								step={5000}
-								value={props.input.salaryMin ?? ''}
-								onInput={(e) =>
-									props.onPatchInput({
-										salaryMin: e.currentTarget.value === '' ? null : Number(e.currentTarget.value),
-									})
-								}
-								placeholder="80000"
-								class="w-full px-3 py-2 text-[13px] font-mono tabular-nums border"
-								style={INPUT_STYLE}
-							/>
-						</div>
-
-						<div class="space-y-1.5">
-							<label for="wb-currency" class="block text-[12px] font-medium" style={LABEL_STYLE}>
-								Currency
-							</label>
-							<select
-								id="wb-currency"
-								value={props.input.salaryCurrency}
-								onChange={(e) =>
-									props.onPatchInput({
-										salaryCurrency: e.currentTarget.value as SalaryCurrency,
-									})
-								}
-								class="w-full px-3 py-2 text-[13px] border"
-								style={INPUT_STYLE}
-							>
-								<option value="CZK">CZK</option>
-								<option value="EUR">EUR</option>
-								<option value="USD">USD</option>
-							</select>
-						</div>
-
-						<div class="space-y-1.5">
-							<label for="wb-radius" class="block text-[12px] font-medium" style={LABEL_STYLE}>
-								Radius (km)
-							</label>
-							<input
-								id="wb-radius"
-								type="number"
-								min={0}
-								max={100}
-								value={props.input.radiusKm}
-								onInput={(e) =>
-									props.onPatchInput({ radiusKm: Number(e.currentTarget.value) || 0 })
-								}
-								class="w-full px-3 py-2 text-[13px] font-mono tabular-nums border"
-								style={INPUT_STYLE}
-							/>
-						</div>
-
-						<div class="space-y-1.5">
-							<label for="wb-max" class="block text-[12px] font-medium" style={LABEL_STYLE}>
-								Max Items
-							</label>
-							<input
-								id="wb-max"
-								type="number"
-								min={1}
-								max={5000}
-								value={props.input.maxItems}
-								onInput={(e) =>
-									props.onPatchInput({
-										maxItems: Math.max(1, Number(e.currentTarget.value) || 1),
-									})
-								}
-								class="w-full px-3 py-2 text-[13px] font-mono tabular-nums border"
-								style={INPUT_STYLE}
-							/>
-						</div>
-					</div>
-
-					<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-						<div class="space-y-1.5">
-							<span class="block text-[12px] font-medium" style={LABEL_STYLE}>
-								Work Modes
-							</span>
-							<div class="flex flex-wrap gap-2">
-								<For each={WORK_MODE_OPTIONS}>
-									{(opt) => {
-										const selected = () => props.input.workModes.includes(opt.value);
-										return (
-											<button
-												type="button"
-												onClick={() =>
-													props.onPatchInput({
-														workModes: toggleArrayValue(props.input.workModes, opt.value),
-													})
-												}
-												class="px-2.5 py-1.5 text-[12px] font-medium border cursor-pointer"
-												style={{
-													'border-radius': 'var(--wb-radius)',
-													'background-color': selected() ? 'var(--wb-accent-soft)' : 'transparent',
-													'border-color': selected() ? 'var(--wb-accent)' : 'var(--wb-border)',
-													color: selected() ? 'var(--wb-accent)' : 'var(--wb-ink)',
-												}}
-											>
-												{opt.label}
-											</button>
-										);
-									}}
-								</For>
-							</div>
-						</div>
-
-						<div class="space-y-1.5">
-							<span class="block text-[12px] font-medium" style={LABEL_STYLE}>
-								Employment Types
-							</span>
-							<div class="flex flex-wrap gap-2">
-								<For each={EMPLOYMENT_OPTIONS}>
-									{(opt) => {
-										const selected = () => props.input.employmentTypes.includes(opt.value);
-										return (
-											<button
-												type="button"
-												onClick={() =>
-													props.onPatchInput({
-														employmentTypes: toggleArrayValue(
-															props.input.employmentTypes,
-															opt.value,
-														),
-													})
-												}
-												class="px-2.5 py-1.5 text-[12px] font-medium border cursor-pointer"
-												style={{
-													'border-radius': 'var(--wb-radius)',
-													'background-color': selected() ? 'var(--wb-accent-soft)' : 'transparent',
-													'border-color': selected() ? 'var(--wb-accent)' : 'var(--wb-border)',
-													color: selected() ? 'var(--wb-accent)' : 'var(--wb-ink)',
-												}}
-											>
-												{opt.label}
-											</button>
-										);
-									}}
-								</For>
-							</div>
-						</div>
-					</div>
-
-					<div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-						<div class="space-y-1.5">
-							<label for="wb-education" class="block text-[12px] font-medium" style={LABEL_STYLE}>
-								Education Level
-							</label>
-							<select
-								id="wb-education"
-								value={props.input.educationLevel}
-								onChange={(e) =>
-									props.onPatchInput({
-										educationLevel: e.currentTarget.value as EducationLevel,
-									})
-								}
-								class="w-full px-3 py-2 text-[13px] border"
-								style={INPUT_STYLE}
-							>
-								<option value="any">Any</option>
-								<option value="elementary">Elementary</option>
-								<option value="secondary">Secondary</option>
-								<option value="high-school">High school</option>
-								<option value="vocational">Vocational</option>
-								<option value="university">University</option>
-							</select>
-						</div>
-
-						<div class="space-y-1.5">
-							<label for="wb-employer" class="block text-[12px] font-medium" style={LABEL_STYLE}>
-								Employer Filter
-							</label>
-							<input
-								id="wb-employer"
-								type="text"
-								value={props.input.employer}
-								onInput={(e) => props.onPatchInput({ employer: e.currentTarget.value })}
-								placeholder="Optional company name"
-								class="w-full px-3 py-2 text-[13px] border"
-								style={INPUT_STYLE}
-							/>
-						</div>
-
-						<div class="space-y-1.5">
-							<label for="wb-delay" class="block text-[12px] font-medium" style={LABEL_STYLE}>
-								Polite Delay (ms)
-							</label>
-							<input
-								id="wb-delay"
-								type="number"
-								min={100}
-								max={10000}
-								step={100}
-								value={props.input.requestDelayMs}
-								onInput={(e) =>
-									props.onPatchInput({
-										requestDelayMs: Math.max(100, Number(e.currentTarget.value) || 100),
-									})
-								}
-								class="w-full px-3 py-2 text-[13px] font-mono tabular-nums border"
-								style={INPUT_STYLE}
-							/>
-						</div>
-					</div>
-
-					<div class="space-y-1.5">
-						<label for="wb-starturls" class="block text-[12px] font-medium" style={LABEL_STYLE}>
-							Direct Start URLs (optional — one HTTPS jobs.cz URL per line)
-						</label>
-						<NewlineListTextarea
-							id="wb-starturls"
-							values={props.input.startUrls}
-							placeholder="https://www.jobs.cz/prace/praha/?q[]=TypeScript"
-							onChangeList={(startUrls) => props.onPatchInput({ startUrls })}
-						/>
-					</div>
-
-					<div
-						class="pt-2 border-t grid grid-cols-1 sm:grid-cols-2 gap-3"
-						style={{ 'border-color': 'var(--wb-border)' }}
-					>
-						<label
-							class="flex items-center gap-2 text-[13px] cursor-pointer"
-							style={{ color: 'var(--wb-ink)' }}
-						>
-							<input
-								type="checkbox"
-								checked={props.input.fallbackToAlternateLanguage}
-								onChange={(e) =>
-									props.onPatchInput({
-										fallbackToAlternateLanguage: e.currentTarget.checked,
-									})
-								}
-							/>
-							<span>Fallback to alternate CS/EN mutation</span>
-						</label>
-						<label
-							class="flex items-center gap-2 text-[13px] cursor-pointer"
-							style={{ color: 'var(--wb-ink)' }}
-						>
-							<input
-								type="checkbox"
-								checked={props.input.followExternalAts}
-								onChange={(e) => props.onPatchInput({ followExternalAts: e.currentTarget.checked })}
-							/>
-							<span>Enrich branded microsites &amp; external ATS</span>
-						</label>
-						<label
-							class="flex items-center gap-2 text-[13px] cursor-pointer"
-							style={{ color: 'var(--wb-ink)' }}
-						>
-							<input
-								type="checkbox"
-								checked={props.input.extractContacts}
-								onChange={(e) => props.onPatchInput({ extractContacts: e.currentTarget.checked })}
-							/>
-							<span>Extract recruiter emails &amp; Czech phones</span>
-						</label>
-						<label
-							class="flex items-center gap-2 text-[13px] cursor-pointer"
-							style={{ color: 'var(--wb-ink)' }}
-						>
-							<input
-								type="checkbox"
-								checked={props.input.enablePayPerEvent}
-								onChange={(e) => props.onPatchInput({ enablePayPerEvent: e.currentTarget.checked })}
-							/>
-							<span>Emit Pay-Per-Event billing hooks</span>
-						</label>
-					</div>
-				</div>
+						)}
+					</Match>
+				</Switch>
 			</Show>
 		</section>
 	);
 }
 
+function JobsCzInputForm(props: {
+	readonly input: JobsCzActorInput;
+	readonly spacious?: boolean;
+	readonly onPatchInput: (patch: Partial<JobsCzActorInput>) => void;
+}) {
+	return (
+		<div class={props.spacious ? 'p-6 space-y-6' : 'p-5 space-y-5'}>
+			<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+				<div class="space-y-1.5">
+					<label for="wb-keywords" class="block text-[12px] font-medium" style={LABEL_STYLE}>
+						Search Queries (comma-separated)
+					</label>
+					<CommaListInput
+						id="wb-keywords"
+						values={props.input.searchQueries}
+						placeholder="TypeScript, Platform Engineer"
+						onChangeList={(searchQueries) => props.onPatchInput({ searchQueries })}
+					/>
+				</div>
+
+				<div class="space-y-1.5">
+					<label for="wb-locations" class="block text-[12px] font-medium" style={LABEL_STYLE}>
+						Locations (Czech or English slugs)
+					</label>
+					<CommaListInput
+						id="wb-locations"
+						values={props.input.locations}
+						placeholder="Praha, Brno, Olomouc"
+						onChangeList={(locations) => props.onPatchInput({ locations })}
+					/>
+				</div>
+			</div>
+
+			<div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+				<div class="space-y-1.5">
+					<label for="wb-lang" class="block text-[12px] font-medium" style={LABEL_STYLE}>
+						Language Mutation
+					</label>
+					<select
+						id="wb-lang"
+						value={props.input.languageMutation}
+						onChange={(e) =>
+							props.onPatchInput({
+								languageMutation: e.currentTarget.value as LanguageMutation,
+							})
+						}
+						class="w-full px-3 py-2 text-[13px] border"
+						style={INPUT_STYLE}
+					>
+						<option value="auto">Auto (CS + EN)</option>
+						<option value="cs">Czech (/prace/)</option>
+						<option value="en">English (/en/jobs/)</option>
+					</select>
+				</div>
+
+				<div class="space-y-1.5">
+					<label for="wb-window" class="block text-[12px] font-medium" style={LABEL_STYLE}>
+						Published Window
+					</label>
+					<select
+						id="wb-window"
+						value={String(props.input.publishedWithinDays)}
+						onChange={(e) =>
+							props.onPatchInput({
+								publishedWithinDays: Number(e.currentTarget.value) || 0,
+							})
+						}
+						class="w-full px-3 py-2 text-[13px] border"
+						style={INPUT_STYLE}
+					>
+						<option value="0">Any time</option>
+						<option value="1">Last 24 hours</option>
+						<option value="3">Last 3 days</option>
+						<option value="7">Last 7 days</option>
+						<option value="14">Last 14 days</option>
+						<option value="30">Last 30 days</option>
+					</select>
+				</div>
+
+				<div class="space-y-1.5">
+					<label for="wb-sort" class="block text-[12px] font-medium" style={LABEL_STYLE}>
+						Search Sort Order
+					</label>
+					<select
+						id="wb-sort"
+						value={props.input.sortBy}
+						onChange={(e) => props.onPatchInput({ sortBy: e.currentTarget.value as SortOrder })}
+						class="w-full px-3 py-2 text-[13px] border"
+						style={INPUT_STYLE}
+					>
+						<option value="relevance">Relevance</option>
+						<option value="date">Newest first</option>
+						<option value="salary">Highest salary</option>
+					</select>
+				</div>
+			</div>
+
+			<div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+				<div class="space-y-1.5">
+					<label for="wb-salary" class="block text-[12px] font-medium" style={LABEL_STYLE}>
+						Min Monthly Salary
+					</label>
+					<input
+						id="wb-salary"
+						type="number"
+						min={0}
+						step={5000}
+						value={props.input.salaryMin ?? ''}
+						onInput={(e) =>
+							props.onPatchInput({
+								salaryMin: e.currentTarget.value === '' ? null : Number(e.currentTarget.value),
+							})
+						}
+						placeholder="80000"
+						class="w-full px-3 py-2 text-[13px] font-mono tabular-nums border"
+						style={INPUT_STYLE}
+					/>
+				</div>
+
+				<div class="space-y-1.5">
+					<label for="wb-currency" class="block text-[12px] font-medium" style={LABEL_STYLE}>
+						Currency
+					</label>
+					<select
+						id="wb-currency"
+						value={props.input.salaryCurrency}
+						onChange={(e) =>
+							props.onPatchInput({
+								salaryCurrency: e.currentTarget.value as SalaryCurrency,
+							})
+						}
+						class="w-full px-3 py-2 text-[13px] border"
+						style={INPUT_STYLE}
+					>
+						<option value="CZK">CZK</option>
+						<option value="EUR">EUR</option>
+						<option value="USD">USD</option>
+					</select>
+				</div>
+
+				<div class="space-y-1.5">
+					<label for="wb-radius" class="block text-[12px] font-medium" style={LABEL_STYLE}>
+						Radius (km)
+					</label>
+					<input
+						id="wb-radius"
+						type="number"
+						min={0}
+						max={100}
+						value={props.input.radiusKm}
+						onInput={(e) => props.onPatchInput({ radiusKm: Number(e.currentTarget.value) || 0 })}
+						class="w-full px-3 py-2 text-[13px] font-mono tabular-nums border"
+						style={INPUT_STYLE}
+					/>
+				</div>
+
+				<div class="space-y-1.5">
+					<label for="wb-max" class="block text-[12px] font-medium" style={LABEL_STYLE}>
+						Max Items
+					</label>
+					<input
+						id="wb-max"
+						type="number"
+						min={1}
+						max={5000}
+						value={props.input.maxItems}
+						onInput={(e) =>
+							props.onPatchInput({
+								maxItems: Math.max(1, Number(e.currentTarget.value) || 1),
+							})
+						}
+						class="w-full px-3 py-2 text-[13px] font-mono tabular-nums border"
+						style={INPUT_STYLE}
+					/>
+				</div>
+			</div>
+
+			<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+				<div class="space-y-1.5">
+					<span class="block text-[12px] font-medium" style={LABEL_STYLE}>
+						Work Modes
+					</span>
+					<div class="flex flex-wrap gap-2">
+						<For each={WORK_MODE_OPTIONS}>
+							{(opt) => {
+								const selected = () => props.input.workModes.includes(opt.value);
+								return (
+									<button
+										type="button"
+										onClick={() =>
+											props.onPatchInput({
+												workModes: toggleArrayValue(props.input.workModes, opt.value),
+											})
+										}
+										class="px-2.5 py-1.5 text-[12px] font-medium border cursor-pointer"
+										style={{
+											'border-radius': 'var(--wb-radius)',
+											'background-color': selected() ? 'var(--wb-accent-soft)' : 'transparent',
+											'border-color': selected() ? 'var(--wb-accent)' : 'var(--wb-border)',
+											color: selected() ? 'var(--wb-accent)' : 'var(--wb-ink)',
+										}}
+									>
+										{opt.label}
+									</button>
+								);
+							}}
+						</For>
+					</div>
+				</div>
+
+				<div class="space-y-1.5">
+					<span class="block text-[12px] font-medium" style={LABEL_STYLE}>
+						Employment Types
+					</span>
+					<div class="flex flex-wrap gap-2">
+						<For each={EMPLOYMENT_OPTIONS}>
+							{(opt) => {
+								const selected = () => props.input.employmentTypes.includes(opt.value);
+								return (
+									<button
+										type="button"
+										onClick={() =>
+											props.onPatchInput({
+												employmentTypes: toggleArrayValue(props.input.employmentTypes, opt.value),
+											})
+										}
+										class="px-2.5 py-1.5 text-[12px] font-medium border cursor-pointer"
+										style={{
+											'border-radius': 'var(--wb-radius)',
+											'background-color': selected() ? 'var(--wb-accent-soft)' : 'transparent',
+											'border-color': selected() ? 'var(--wb-accent)' : 'var(--wb-border)',
+											color: selected() ? 'var(--wb-accent)' : 'var(--wb-ink)',
+										}}
+									>
+										{opt.label}
+									</button>
+								);
+							}}
+						</For>
+					</div>
+				</div>
+			</div>
+
+			<div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+				<div class="space-y-1.5">
+					<label for="wb-education" class="block text-[12px] font-medium" style={LABEL_STYLE}>
+						Education Level
+					</label>
+					<select
+						id="wb-education"
+						value={props.input.educationLevel}
+						onChange={(e) =>
+							props.onPatchInput({
+								educationLevel: e.currentTarget.value as EducationLevel,
+							})
+						}
+						class="w-full px-3 py-2 text-[13px] border"
+						style={INPUT_STYLE}
+					>
+						<option value="any">Any</option>
+						<option value="elementary">Elementary</option>
+						<option value="secondary">Secondary</option>
+						<option value="high-school">High school</option>
+						<option value="vocational">Vocational</option>
+						<option value="university">University</option>
+					</select>
+				</div>
+
+				<div class="space-y-1.5">
+					<label for="wb-employer" class="block text-[12px] font-medium" style={LABEL_STYLE}>
+						Employer Filter
+					</label>
+					<input
+						id="wb-employer"
+						type="text"
+						value={props.input.employer}
+						onInput={(e) => props.onPatchInput({ employer: e.currentTarget.value })}
+						placeholder="Optional company name"
+						class="w-full px-3 py-2 text-[13px] border"
+						style={INPUT_STYLE}
+					/>
+				</div>
+
+				<div class="space-y-1.5">
+					<label for="wb-delay" class="block text-[12px] font-medium" style={LABEL_STYLE}>
+						Polite Delay (ms)
+					</label>
+					<input
+						id="wb-delay"
+						type="number"
+						min={100}
+						max={10000}
+						step={100}
+						value={props.input.requestDelayMs}
+						onInput={(e) =>
+							props.onPatchInput({
+								requestDelayMs: Math.max(100, Number(e.currentTarget.value) || 100),
+							})
+						}
+						class="w-full px-3 py-2 text-[13px] font-mono tabular-nums border"
+						style={INPUT_STYLE}
+					/>
+				</div>
+			</div>
+
+			<div class="space-y-1.5">
+				<label for="wb-starturls" class="block text-[12px] font-medium" style={LABEL_STYLE}>
+					Direct Start URLs (optional — one HTTPS jobs.cz URL per line)
+				</label>
+				<NewlineListTextarea
+					id="wb-starturls"
+					values={props.input.startUrls}
+					placeholder="https://www.jobs.cz/prace/praha/?q[]=TypeScript"
+					onChangeList={(startUrls) => props.onPatchInput({ startUrls })}
+				/>
+			</div>
+
+			<div
+				class="pt-2 border-t grid grid-cols-1 sm:grid-cols-2 gap-3"
+				style={{ 'border-color': 'var(--wb-border)' }}
+			>
+				<label
+					class="flex items-center gap-2 text-[13px] cursor-pointer"
+					style={{ color: 'var(--wb-ink)' }}
+				>
+					<input
+						type="checkbox"
+						checked={props.input.fallbackToAlternateLanguage}
+						onChange={(e) =>
+							props.onPatchInput({
+								fallbackToAlternateLanguage: e.currentTarget.checked,
+							})
+						}
+					/>
+					<span>Fallback to alternate CS/EN mutation</span>
+				</label>
+				<label
+					class="flex items-center gap-2 text-[13px] cursor-pointer"
+					style={{ color: 'var(--wb-ink)' }}
+				>
+					<input
+						type="checkbox"
+						checked={props.input.followExternalAts}
+						onChange={(e) => props.onPatchInput({ followExternalAts: e.currentTarget.checked })}
+					/>
+					<span>Enrich branded microsites &amp; external ATS</span>
+				</label>
+				<label
+					class="flex items-center gap-2 text-[13px] cursor-pointer"
+					style={{ color: 'var(--wb-ink)' }}
+				>
+					<input
+						type="checkbox"
+						checked={props.input.extractContacts}
+						onChange={(e) => props.onPatchInput({ extractContacts: e.currentTarget.checked })}
+					/>
+					<span>Extract recruiter emails &amp; Czech phones</span>
+				</label>
+				<label
+					class="flex items-center gap-2 text-[13px] cursor-pointer"
+					style={{ color: 'var(--wb-ink)' }}
+				>
+					<input
+						type="checkbox"
+						checked={props.input.enablePayPerEvent}
+						onChange={(e) => props.onPatchInput({ enablePayPerEvent: e.currentTarget.checked })}
+					/>
+					<span>Emit Pay-Per-Event billing hooks</span>
+				</label>
+			</div>
+		</div>
+	);
+}
+
 function CompiledTargetsPanel(props: {
-	readonly compiledPreview: WorkbenchViewProps['compiledPreview'];
+	readonly activeActor: TargetActorId;
+	readonly compiledPreview: CompiledPreviewState;
 	readonly execution: ExecutionState;
 	readonly elapsedSeconds: number;
 	readonly runMode: 'fixture' | 'live';
@@ -764,6 +794,7 @@ function CompiledTargetsPanel(props: {
 	const hasRecords = () =>
 		props.execution.status === 'succeeded' ||
 		(props.execution.status === 'running' && props.execution.records.length > 0);
+	const isPzr = () => props.activeActor === 'prace-za-rohem';
 
 	return (
 		<section
@@ -779,13 +810,60 @@ function CompiledTargetsPanel(props: {
 					class="text-[14px] font-semibold"
 					style={{ 'font-family': 'var(--wb-font-display)', color: 'var(--wb-ink)' }}
 				>
-					Compiled Search Targets
+					{isPzr() ? 'Live API Query Preview' : 'Compiled Search Targets'}
 				</h2>
-				<span class="text-[11px] font-mono uppercase" style={{ color: 'var(--wb-ink-muted)' }}>
-					Primary: {props.compiledPreview.primaryLanguage} · Alt:{' '}
-					{props.compiledPreview.alternateLanguage}
-				</span>
+				<Switch>
+					<Match when={props.compiledPreview.actorId === 'jobs-cz' ? props.compiledPreview : null}>
+						{(jobsPreview) => (
+							<span
+								class="text-[11px] font-mono uppercase"
+								style={{ color: 'var(--wb-ink-muted)' }}
+							>
+								Primary: {jobsPreview().primaryLanguage} · Alt: {jobsPreview().alternateLanguage}
+							</span>
+						)}
+					</Match>
+					<Match
+						when={props.compiledPreview.actorId === 'prace-za-rohem' ? props.compiledPreview : null}
+					>
+						<span class="text-[11px] font-mono" style={{ color: 'var(--wb-ink-muted)' }}>
+							/backend-api/web/search/for_web
+						</span>
+					</Match>
+				</Switch>
 			</div>
+
+			<Show
+				when={
+					props.compiledPreview.actorId === 'prace-za-rohem' &&
+					(props.compiledPreview.exceedsPaginationCeiling ||
+						(props.compiledPreview.estimatedNumFound !== null &&
+							props.compiledPreview.estimatedNumFound > 5050) ||
+						Boolean(props.compiledPreview.warning))
+						? props.compiledPreview
+						: null
+				}
+			>
+				{(pzrPreview) => (
+					<div
+						role="alert"
+						class="p-3 border text-[12px] space-y-1"
+						style={{
+							'background-color': 'var(--wb-surface-subtle)',
+							'border-color': 'var(--wb-warning)',
+							color: 'var(--wb-warning)',
+							'border-radius': 'var(--wb-radius)',
+						}}
+						data-test="pzr-ceiling-warning"
+					>
+						<p class="font-semibold">Pagination Ceiling Warning (numFound &gt; 5,050)</p>
+						<p style={{ color: 'var(--wb-ink)' }}>
+							{pzrPreview().warning ??
+								'Unpartitioned queries cap at 5,050 results (start <= 5000). Enable partitionByRegion to cover all 14 Czech regions.'}
+						</p>
+					</div>
+				)}
+			</Show>
 
 			<Show
 				when={!props.compiledPreview.error}
@@ -832,7 +910,9 @@ function CompiledTargetsPanel(props: {
 							? `Scraping... (${props.elapsedSeconds}s)`
 							: props.runMode === 'fixture'
 								? 'Run Fixture Extraction'
-								: 'Run Live Jobs.cz Extraction'}
+								: isPzr()
+									? 'Run Live Práce za Rohem Extraction'
+									: 'Run Live Jobs.cz Extraction'}
 					</span>
 				</button>
 
@@ -994,34 +1074,34 @@ export function WorkbenchView(props: WorkbenchViewProps) {
 	return (
 		<div class="p-5 lg:p-6 max-w-[1440px] mx-auto space-y-5">
 			<WorkbenchHeader
-				runMode={props.runMode}
+				activeActor={props.state.activeActor}
+				runMode={props.state.runMode}
 				onSetRunMode={props.onSetRunMode}
 				onResetInput={props.onResetInput}
 			/>
 			<RunTelemetryPanel
-				execution={props.execution}
+				execution={props.state.execution}
 				elapsedSeconds={props.elapsedSeconds}
 				horizontal
 			/>
 			<div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
 				<div class="xl:col-span-8">
 					<InputContractPanel
-						input={props.input}
-						inputEditorMode={props.inputEditorMode}
-						rawJsonDraft={props.rawJsonDraft}
-						jsonParseError={props.jsonParseError}
+						state={props.state}
 						onPatchInput={props.onPatchInput}
+						onPatchPzrInput={props.onPatchPzrInput}
 						onSetEditorMode={props.onSetEditorMode}
 						onUpdateRawJson={props.onUpdateRawJson}
 					/>
 				</div>
 				<div class="xl:col-span-4 space-y-4">
 					<CompiledTargetsPanel
-						compiledPreview={props.compiledPreview}
-						execution={props.execution}
+						activeActor={props.state.activeActor}
+						compiledPreview={props.state.compiledPreview}
+						execution={props.state.execution}
 						elapsedSeconds={props.elapsedSeconds}
-						runMode={props.runMode}
-						jsonParseError={props.jsonParseError}
+						runMode={props.state.runMode}
+						jsonParseError={props.state.jsonParseError}
 						onRunExtraction={props.onRunExtraction}
 						onOpenDataset={props.onOpenDataset}
 					/>

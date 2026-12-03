@@ -16,6 +16,7 @@
       "version": "1.0.0",
       "dependencies": {
         "@espoem/jobs-cz-actor": "workspace:*",
+        "@espoem/prace-za-rohem-actor": "workspace:*",
         "@fastify/middie": "^9.4.0",
         "@fastify/static": "^11.0.0",
         "@solid-primitives/keyboard": "2.1.0",

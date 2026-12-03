@@ -1,15 +1,26 @@
 import { For, Match, Show, Switch } from 'solid-js';
-import type { ActiveView, ExecutionState } from '../state.ts';
+import type { ActiveView, ExecutionState, TargetActorId } from '../state.ts';
 import { IconPlay } from './Icons.tsx';
 
 interface TopBarProps {
+	readonly activeActor: TargetActorId;
 	readonly activeView: ActiveView;
 	readonly recordCount: number;
 	readonly execution: ExecutionState;
 	readonly elapsedSeconds: number;
+	readonly onSwitchActor: (actorId: TargetActorId) => void;
 	readonly onNavigate: (view: ActiveView) => void;
 	readonly onRunExtraction: () => void;
 }
+
+const ACTOR_OPTIONS: readonly {
+	readonly id: TargetActorId;
+	readonly label: string;
+	readonly badge: string;
+}[] = [
+	{ id: 'jobs-cz', label: 'Jobs.cz', badge: 'JC' },
+	{ id: 'prace-za-rohem', label: 'Práce za Rohem', badge: 'PR' },
+];
 
 const TOP_NAV: readonly { readonly id: ActiveView; readonly label: string }[] = [
 	{ id: 'workbench', label: 'Workbench' },
@@ -21,6 +32,36 @@ const TOP_NAV: readonly { readonly id: ActiveView; readonly label: string }[] = 
 
 export function TopBar(props: TopBarProps) {
 	const isRunning = () => props.execution.status === 'running';
+	const activeActorOption = () =>
+		ACTOR_OPTIONS.find((option) => option.id === props.activeActor) ?? ACTOR_OPTIONS[0];
+
+	const handleActorKeyDown = (event: KeyboardEvent, currentIndex: number) => {
+		if (
+			event.key !== 'ArrowRight' &&
+			event.key !== 'ArrowLeft' &&
+			event.key !== 'Home' &&
+			event.key !== 'End'
+		) {
+			return;
+		}
+		event.preventDefault();
+		let nextIndex = currentIndex;
+		if (event.key === 'ArrowRight') {
+			nextIndex = (currentIndex + 1) % ACTOR_OPTIONS.length;
+		} else if (event.key === 'ArrowLeft') {
+			nextIndex = (currentIndex - 1 + ACTOR_OPTIONS.length) % ACTOR_OPTIONS.length;
+		} else if (event.key === 'Home') {
+			nextIndex = 0;
+		} else if (event.key === 'End') {
+			nextIndex = ACTOR_OPTIONS.length - 1;
+		}
+		const target = ACTOR_OPTIONS[nextIndex];
+		if (target) {
+			props.onSwitchActor(target.id);
+			const nextButton = document.getElementById(`actor-switch-${target.id}`);
+			nextButton?.focus();
+		}
+	};
 
 	return (
 		<header
@@ -30,27 +71,68 @@ export function TopBar(props: TopBarProps) {
 				'border-color': 'var(--wb-border)',
 			}}
 		>
-			<div class="flex items-center gap-2.5 min-w-0 shrink-0">
-				<span
-					class="w-7 h-7 flex items-center justify-center font-mono text-[12px] font-bold shrink-0"
+			<div class="flex items-center gap-3 min-w-0 shrink-0">
+				<div class="flex items-center gap-2.5 min-w-0 shrink-0">
+					<span
+						class="w-7 h-7 flex items-center justify-center font-mono text-[12px] font-bold shrink-0"
+						style={{
+							'background-color': 'var(--wb-accent)',
+							color: 'var(--wb-accent-ink)',
+							'border-radius': 'var(--wb-radius)',
+						}}
+						aria-hidden="true"
+					>
+						{activeActorOption().badge}
+					</span>
+					<span
+						class="text-[19px] uppercase tracking-wider font-semibold whitespace-nowrap hidden md:inline"
+						style={{
+							'font-family': 'var(--wb-font-display)',
+							color: 'var(--wb-ink)',
+						}}
+					>
+						{activeActorOption().label} Workbench
+					</span>
+				</div>
+
+				<div
+					role="radiogroup"
+					aria-label="Target Apify Actor"
+					class="inline-flex items-center border p-0.5 shrink-0"
 					style={{
-						'background-color': 'var(--wb-accent)',
-						color: 'var(--wb-accent-ink)',
+						'border-color': 'var(--wb-border)',
+						'background-color': 'var(--wb-bg)',
 						'border-radius': 'var(--wb-radius)',
 					}}
-					aria-hidden="true"
+					data-test="actor-switcher"
 				>
-					JC
-				</span>
-				<span
-					class="text-[19px] uppercase tracking-wider font-semibold whitespace-nowrap"
-					style={{
-						'font-family': 'var(--wb-font-display)',
-						color: 'var(--wb-ink)',
-					}}
-				>
-					Jobs.cz Actor Workbench
-				</span>
+					<For each={ACTOR_OPTIONS}>
+						{(actor, index) => {
+							const selected = () => props.activeActor === actor.id;
+							return (
+								<button
+									id={`actor-switch-${actor.id}`}
+									type="button"
+									role="radio"
+									aria-checked={selected() ? 'true' : 'false'}
+									tabindex={selected() ? 0 : -1}
+									onClick={() => props.onSwitchActor(actor.id)}
+									onKeyDown={(e) => handleActorKeyDown(e, index())}
+									class="px-2.5 py-1 text-[12px] font-semibold cursor-pointer whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2"
+									style={{
+										'border-radius': 'calc(var(--wb-radius) - 2px)',
+										'background-color': selected() ? 'var(--wb-accent)' : 'transparent',
+										color: selected() ? 'var(--wb-accent-ink)' : 'var(--wb-ink-muted)',
+										'outline-color': 'var(--wb-accent)',
+									}}
+									data-test={`actor-switch-${actor.id}`}
+								>
+									{actor.label}
+								</button>
+							);
+						}}
+					</For>
+				</div>
 			</div>
 
 			<nav class="flex items-center gap-1 overflow-x-auto" aria-label="Primary navigation">
