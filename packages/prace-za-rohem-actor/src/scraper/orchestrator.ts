@@ -582,6 +582,20 @@ export function runPraceZaRohemScrapeEffect(
 			}
 		}
 
+		if (input.sortBy === 'time') {
+			records.sort((a, b) => {
+				const timeA = a.publishedAt ? Date.parse(a.publishedAt) : 0;
+				const timeB = b.publishedAt ? Date.parse(b.publishedAt) : 0;
+				return timeB - timeA;
+			});
+		} else if (input.sortBy === 'distance') {
+			records.sort((a, b) => {
+				const distA = a.distanceKm ?? Number.POSITIVE_INFINITY;
+				const distB = b.distanceKm ?? Number.POSITIVE_INFINITY;
+				return distA - distB;
+			});
+		}
+
 		const finishedAtMs = options.nowMs ?? Date.now();
 		const rateStats = yield* rateLimiter.getStats();
 		const ppe = yield* chargeMeter.getLedger();
