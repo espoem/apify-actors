@@ -166,16 +166,42 @@ describe('Jobs.cz Deep-Module Scraper (Effect v4)', () => {
 		expect(plan.alternate).toBe('en');
 		expect(plan.allowFallback).toBe(true);
 
-		// Scoped EN queries compile to /prace/<cs-city-slug>/...?lang=en (since /en/jobs/ 404s)
+		// Scoped EN queries compile to /prace/<cs-city-slug>/?lang=en with arrangement query param (no 404 /remote/ or /z-domova/)
 		const enUrls = buildSearchUrls(input, 'en');
 		expect(enUrls).toHaveLength(1);
-		expect(enUrls[0].url).toMatch(/^https:\/\/www\.jobs\.cz\/prace\/praha\//);
+		expect(enUrls[0].url).toMatch(/^https:\/\/www\.jobs\.cz\/prace\/praha\/\?/);
 		expect(enUrls[0].url).toMatch(/lang=en/);
+		expect(enUrls[0].url).toMatch(/arrangement=work-mostly-from-home/);
+		expect(enUrls[0].url).not.toMatch(/\/remote\/|\/z-domova\/|work-mode=/);
 		expect(enUrls[0].url).toMatch(/salary=90000/);
 		expect(enUrls[0].url).toMatch(/date=7d/);
 
 		const csUrls = buildSearchUrls(input, 'cs');
-		expect(csUrls[0].url).toMatch(/^https:\/\/www\.jobs\.cz\/prace\/praha\/z-domova\//);
+		expect(csUrls[0].url).toMatch(/^https:\/\/www\.jobs\.cz\/prace\/praha\/\?/);
+		expect(csUrls[0].url).toMatch(/arrangement=work-mostly-from-home/);
+		expect(csUrls[0].url).not.toMatch(/\/z-domova\/|work-mode=/);
+
+		// Single-mode hybrid maps to arrangement=partial-work-from-home
+		const hybridInput = parseActorInput({
+			locations: ['Praha'],
+			workModes: ['hybrid'],
+		});
+		const hybridUrls = buildSearchUrls(hybridInput, 'cs');
+		expect(hybridUrls[0].url).toMatch(/arrangement=partial-work-from-home/);
+		expect(hybridUrls[0].url).not.toMatch(/work-mode=/);
+
+		// Multi-mode or on-site omits arrangement at URL level (handled by client-side matchesFacetFilters)
+		const multiModeInput = parseActorInput({
+			locations: ['Praha'],
+			workModes: ['remote', 'hybrid'],
+		});
+		expect(buildSearchUrls(multiModeInput, 'cs')[0].url).not.toMatch(/arrangement=|work-mode=/);
+
+		const onSiteInput = parseActorInput({
+			locations: ['Praha'],
+			workModes: ['on-site'],
+		});
+		expect(buildSearchUrls(onSiteInput, 'cs')[0].url).not.toMatch(/arrangement=|work-mode=/);
 
 		// Explicit EN without location/category compiles to true /en/ portal and keeps fallback enabled
 		const enNationwide = parseActorInput({
