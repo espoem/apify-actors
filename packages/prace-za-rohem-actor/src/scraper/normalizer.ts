@@ -4,7 +4,6 @@ import {
 	buildPzrCanonicalJobUrl,
 	type PzrAdvertDetail,
 	type PzrRawAtmoskop,
-	type PzrRawLocation,
 	type PzrSearchAdvert,
 } from './apiClient.ts';
 import type {
@@ -246,46 +245,129 @@ function inferEducationLevel(
 	return null;
 }
 
+const LOCATION_DASH_CHARS = new Set(['-', '\u2013', '\u2014']);
+const TRAILING_LOCATION_CHARS = new Set(['-', '\u2013', '\u2014', ' ', '\t', '\u00A0']);
+
 function nonEmptyString(value: string | null | undefined): string | undefined {
 	const trimmed = value?.trim();
 	return trimmed ? trimmed : undefined;
 }
 
+function hasTrailingLocationDash(value: string): boolean {
+	const trimmed = value.trim();
+	return trimmed.length > 0 && LOCATION_DASH_CHARS.has(trimmed[trimmed.length - 1] ?? '');
+}
+
+function stripTrailingLocationDashes(value: string): string {
+	let end = value.length;
+	while (end > 0 && TRAILING_LOCATION_CHARS.has(value[end - 1] ?? '')) {
+		end -= 1;
+	}
+	return value.slice(0, end).trim();
+}
+
+function findMunicipalLocationForCity(
+	cityBase: string,
+	candidates: readonly (string | null | undefined)[],
+): string | null {
+	const lowerCity = cityBase.toLowerCase();
+	for (const candidate of candidates) {
+		if (!candidate) continue;
+		for (const rawSegment of candidate.split(',')) {
+			const cleaned = stripTrailingLocationDashes(rawSegment.trim());
+			if (!cleaned || cleaned.length <= cityBase.length) continue;
+			if (!cleaned.toLowerCase().startsWith(lowerCity)) continue;
+
+			let idx = cityBase.length;
+			while (idx < cleaned.length && (cleaned[idx] === ' ' || cleaned[idx] === '\u00A0')) {
+				idx += 1;
+			}
+			if (idx >= cleaned.length || !LOCATION_DASH_CHARS.has(cleaned[idx] ?? '')) continue;
+			idx += 1;
+			while (idx < cleaned.length && (cleaned[idx] === ' ' || cleaned[idx] === '\u00A0')) {
+				idx += 1;
+			}
+			if (cleaned.slice(idx).trim().length > 0) {
+				return cleaned;
+			}
+		}
+	}
+	return null;
+}
+
+function resolveLocationCandidate(
+	primaryCandidates: readonly (string | null | undefined)[],
+	allCandidates: readonly (string | null | undefined)[],
+): string | null {
+	for (const raw of primaryCandidates) {
+		const trimmed = nonEmptyString(raw);
+		if (!trimmed) continue;
+		const base = stripTrailingLocationDashes(trimmed);
+		if (!base) continue;
+		if (hasTrailingLocationDash(trimmed)) {
+			return findMunicipalLocationForCity(base, allCandidates) ?? base;
+		}
+		return base;
+	}
+	return null;
+}
+
+interface ResolvedPzrLocation {
+	readonly location: string;
+	readonly locationDetail: string | null;
+	readonly coords?: readonly (string | number)[] | null;
+	readonly distance: number | null;
+	readonly distanceLabel: string | null;
+}
+
 function pickLocation(
 	search?: PzrSearchAdvert | null,
 	detail?: PzrAdvertDetail | null,
-): PzrRawLocation | null {
+): ResolvedPzrLocation {
 	const detailLoc = detail?.location ?? detail?.locations?.[0] ?? null;
 	const searchLoc = search?.location ?? null;
-	if (!detailLoc && !searchLoc) return null;
-	if (!detailLoc) return searchLoc;
-	if (!searchLoc) return detailLoc;
+	const allCandidates = [
+		detailLoc?.place,
+		searchLoc?.place,
+		detailLoc?.['place-detail'],
+		searchLoc?.['place-detail'],
+		detailLoc?.label,
+		searchLoc?.label,
+	];
 
-	const detailDistance = parseDistanceKm(detailLoc.distance);
-	const searchDistance = parseDistanceKm(searchLoc.distance);
+	const location =
+		resolveLocationCandidate(
+			[detailLoc?.place, searchLoc?.place, detailLoc?.label, searchLoc?.label],
+			allCandidates,
+		) ?? '';
+	const locationDetail = resolveLocationCandidate(
+		[detailLoc?.['place-detail'], searchLoc?.['place-detail'], detailLoc?.label, searchLoc?.label],
+		allCandidates,
+	);
+
+	const detailDistance = parseDistanceKm(detailLoc?.distance);
+	const searchDistance = parseDistanceKm(searchLoc?.distance);
 	const detailCoords =
-		detailLoc.coords &&
+		detailLoc?.coords &&
 		parseCoord(detailLoc.coords[0]) !== null &&
 		parseCoord(detailLoc.coords[1]) !== null
 			? detailLoc.coords
 			: undefined;
 	const searchCoords =
-		searchLoc.coords &&
+		searchLoc?.coords &&
 		parseCoord(searchLoc.coords[0]) !== null &&
 		parseCoord(searchLoc.coords[1]) !== null
 			? searchLoc.coords
 			: undefined;
 
 	return {
-		place: nonEmptyString(detailLoc.place) ?? nonEmptyString(searchLoc.place),
-		'place-detail':
-			nonEmptyString(detailLoc['place-detail']) ?? nonEmptyString(searchLoc['place-detail']),
-		label: nonEmptyString(detailLoc.label) ?? nonEmptyString(searchLoc.label),
+		location,
+		locationDetail,
 		coords: detailCoords ?? searchCoords,
 		distance: detailDistance ?? searchDistance ?? null,
-		'distance-str':
-			nonEmptyString(detailLoc['distance-str']) ??
-			nonEmptyString(searchLoc['distance-str']) ??
+		distanceLabel:
+			nonEmptyString(detailLoc?.['distance-str']) ??
+			nonEmptyString(searchLoc?.['distance-str']) ??
 			null,
 	};
 }
@@ -402,12 +484,12 @@ export function normalizePzrJobRecord(options: NormalizePzrJobOptions): PraceZaR
 		companyUrl: sanitizeExternalUrl(detail?.['company-web']),
 		isAgency: Boolean(search?.['personal-agency']),
 		logoUrl: sanitizeExternalUrl(detail?.logo_detail_url ?? search?.logo_list_url),
-		location: (loc?.place ?? loc?.label ?? '').trim(),
-		locationDetail: loc?.['place-detail']?.trim() || loc?.label?.trim() || null,
-		latitude: parseCoord(loc?.coords?.[0]),
-		longitude: parseCoord(loc?.coords?.[1]),
-		distanceKm: parseDistanceKm(loc?.distance),
-		distanceLabel: loc?.['distance-str']?.trim() || null,
+		location: loc.location,
+		locationDetail: loc.locationDetail,
+		latitude: parseCoord(loc.coords?.[0]),
+		longitude: parseCoord(loc.coords?.[1]),
+		distanceKm: loc.distance,
+		distanceLabel: loc.distanceLabel,
 		salaryRaw,
 		salaryMin: parsedSalary.min,
 		salaryMax: parsedSalary.max,

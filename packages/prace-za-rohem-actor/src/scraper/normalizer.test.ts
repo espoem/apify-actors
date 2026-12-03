@@ -174,4 +174,142 @@ describe('Práce za Rohem normalizer & PII redaction', () => {
 		expect(enriched.distanceKm).toBe(4.5);
 		expect(enriched.distanceLabel).toBe('4,5 km');
 	});
+
+	it('strips dangling trailing hyphens/dashes from location and locationDetail when no municipal part is available', () => {
+		const cases = [
+			{
+				rawPlace: 'Brno-',
+				rawPlaceDetail: 'Brno-',
+				detailLabel: 'Brno',
+				expectedLocation: 'Brno',
+				expectedDetail: 'Brno',
+			},
+			{
+				rawPlace: 'Brno - ',
+				rawPlaceDetail: 'Brno - ',
+				detailLabel: undefined,
+				expectedLocation: 'Brno',
+				expectedDetail: 'Brno',
+			},
+			{
+				rawPlace: 'Praha-',
+				rawPlaceDetail: undefined,
+				detailLabel: undefined,
+				expectedLocation: 'Praha',
+				expectedDetail: null,
+			},
+			{
+				rawPlace: 'Ostrava–',
+				rawPlaceDetail: 'Ostrava–',
+				detailLabel: 'Ostrava',
+				expectedLocation: 'Ostrava',
+				expectedDetail: 'Ostrava',
+			},
+			{
+				rawPlace: '',
+				rawPlaceDetail: '-',
+				detailLabel: 'Jihomoravský',
+				expectedLocation: 'Jihomoravský',
+				expectedDetail: 'Jihomoravský',
+			},
+		] as const;
+
+		for (const testCase of cases) {
+			const record = normalizePzrJobRecord({
+				search: {
+					...sampleSearch,
+					location: {
+						place: testCase.rawPlace,
+						'place-detail': testCase.rawPlaceDetail,
+						coords: ['49.191864', '16.611086'],
+						distance: 0.476,
+						'distance-str': 'Za rohem',
+					},
+				},
+				detail: testCase.detailLabel
+					? {
+							...sampleDetail,
+							location: {
+								label: testCase.detailLabel,
+								coords: ['49.191864', '16.611086'],
+								distance: null,
+								'distance-str': null,
+							},
+						}
+					: null,
+				extractContacts: false,
+				scrapedAt: '2026-12-03T10:00:00.000Z',
+			});
+
+			expect(record.location).toBe(testCase.expectedLocation);
+			expect(record.locationDetail).toBe(testCase.expectedDetail);
+		}
+	});
+
+	it('recovers <City>-<MunicipalPart> when raw place has a trailing hyphen and another field carries the municipal part', () => {
+		const fromPlaceDetail = normalizePzrJobRecord({
+			search: {
+				...sampleSearch,
+				location: {
+					place: 'Brno-',
+					'place-detail': 'Koliště 13, Brno-Staré Brno',
+					coords: ['49.1951', '16.6068'],
+				},
+			},
+			detail: null,
+			extractContacts: false,
+			scrapedAt: '2026-12-03T10:00:00.000Z',
+		});
+		expect(fromPlaceDetail.location).toBe('Brno-Staré Brno');
+		expect(fromPlaceDetail.locationDetail).toBe('Koliště 13, Brno-Staré Brno');
+
+		const fromDetailLabel = normalizePzrJobRecord({
+			search: {
+				...sampleSearch,
+				location: {
+					place: 'Brno-',
+					'place-detail': 'Brno-',
+					coords: ['49.1951', '16.6068'],
+				},
+			},
+			detail: {
+				...sampleDetail,
+				location: {
+					label: 'Brno-Staré Brno',
+					coords: ['49.1951', '16.6068'],
+				},
+			},
+			extractContacts: false,
+			scrapedAt: '2026-12-03T10:00:00.000Z',
+		});
+		expect(fromDetailLabel.location).toBe('Brno-Staré Brno');
+		expect(fromDetailLabel.locationDetail).toBe('Brno-Staré Brno');
+	});
+
+	it('preserves valid hyphenated municipal names and standalone city names intact', () => {
+		for (const validName of [
+			'Brno-Staré Brno',
+			'Brno-venkov',
+			'Praha-Vinohrady',
+			'Frýdek-Místek',
+			'Brno',
+		]) {
+			const record = normalizePzrJobRecord({
+				search: {
+					...sampleSearch,
+					location: {
+						place: validName,
+						'place-detail': validName,
+						coords: ['49.1951', '16.6068'],
+					},
+				},
+				detail: null,
+				extractContacts: false,
+				scrapedAt: '2026-12-03T10:00:00.000Z',
+			});
+
+			expect(record.location).toBe(validName);
+			expect(record.locationDetail).toBe(validName);
+		}
+	});
 });
