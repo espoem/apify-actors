@@ -203,12 +203,339 @@ function resolveAbsoluteUrl(href: string | undefined, baseUrl: string): string |
 	}
 }
 
+interface BetaRscSearchItem {
+	readonly advertId: string;
+	readonly recruitmentId: string | null;
+	readonly careerPageUrl: string | null;
+	readonly title: string | null;
+	readonly language: ResolvedLanguage | null;
+	readonly companyName: string | null;
+	readonly locations: readonly string[];
+	readonly salaryRaw: string | null;
+	readonly publishedAt: string | null;
+	readonly jobTypeTags: readonly string[];
+}
+
+interface BetaRscSearchData {
+	readonly totalItems: number | null;
+	readonly items: readonly BetaRscSearchItem[];
+	readonly itemsById: ReadonlyMap<string, BetaRscSearchItem>;
+}
+
+const BETA_RSC_JOB_TYPE_LABELS: Readonly<Record<string, string>> = {
+	FULL_TIME: 'Full-time',
+	PART_TIME: 'Part-time',
+	CONTRACT: 'Contractor',
+	INTERNSHIP: 'Internship',
+	TEMPORARY: 'Temporary',
+};
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+	return value !== null && typeof value === 'object' && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: null;
+}
+
+function extractNextFlightStream($: cheerio.CheerioAPI): string {
+	const chunks: string[] = [];
+	const marker = 'self.__next_f.push(';
+
+	$('script').each((_idx, el) => {
+		const text = $(el).text();
+		if (!text.includes(marker)) return;
+
+		let cursor = 0;
+		while (cursor < text.length) {
+			const start = text.indexOf(marker, cursor);
+			if (start === -1) break;
+			let pos = start + marker.length;
+
+			while (pos < text.length && /\s/.test(text[pos])) pos += 1;
+			if (text[pos] !== '[') {
+				cursor = pos + 1;
+				continue;
+			}
+			pos += 1;
+			while (pos < text.length && /\s/.test(text[pos])) pos += 1;
+			if (text[pos] !== '1') {
+				cursor = pos + 1;
+				continue;
+			}
+			pos += 1;
+			while (pos < text.length && /\s/.test(text[pos])) pos += 1;
+			if (text[pos] !== ',') {
+				cursor = pos + 1;
+				continue;
+			}
+			pos += 1;
+			while (pos < text.length && /\s/.test(text[pos])) pos += 1;
+			if (text[pos] !== '"') {
+				cursor = pos + 1;
+				continue;
+			}
+
+			const quoteStart = pos;
+			pos += 1;
+			let escaped = false;
+			while (pos < text.length) {
+				const ch = text[pos];
+				if (escaped) {
+					escaped = false;
+				} else if (ch === '\\') {
+					escaped = true;
+				} else if (ch === '"') {
+					break;
+				}
+				pos += 1;
+			}
+
+			if (pos >= text.length || text[pos] !== '"') break;
+			const literal = text.slice(quoteStart, pos + 1);
+			try {
+				const decoded = JSON.parse(literal) as unknown;
+				if (typeof decoded === 'string') {
+					chunks.push(decoded);
+				}
+			} catch {
+				// Ignore malformed flight literal
+			}
+			cursor = pos + 1;
+		}
+	});
+
+	return chunks.join('');
+}
+
+function extractBalancedJsonArray(
+	source: string,
+	openBracketIndex: number,
+	maxLen: number = 800_000,
+): string | null {
+	if (source[openBracketIndex] !== '[') return null;
+	let depth = 0;
+	let inString = false;
+	let escaped = false;
+	const endLimit = Math.min(source.length, openBracketIndex + maxLen);
+
+	for (let i = openBracketIndex; i < endLimit; i += 1) {
+		const ch = source[i];
+		if (inString) {
+			if (escaped) {
+				escaped = false;
+			} else if (ch === '\\') {
+				escaped = true;
+			} else if (ch === '"') {
+				inString = false;
+			}
+			continue;
+		}
+		if (ch === '"') {
+			inString = true;
+		} else if (ch === '[') {
+			depth += 1;
+		} else if (ch === ']') {
+			depth -= 1;
+			if (depth === 0) {
+				return source.slice(openBracketIndex, i + 1);
+			}
+		}
+	}
+
+	return null;
+}
+
+function formatBetaRscSalary(salaryObj: Record<string, unknown> | null): string | null {
+	if (!salaryObj || salaryObj.displayMode === 'NO') return null;
+	const min =
+		typeof salaryObj.min === 'number' && Number.isFinite(salaryObj.min) ? salaryObj.min : null;
+	const max =
+		typeof salaryObj.max === 'number' && Number.isFinite(salaryObj.max) ? salaryObj.max : null;
+	if (min === null && max === null) return null;
+
+	const currency =
+		typeof salaryObj.currency === 'string' && salaryObj.currency.trim()
+			? salaryObj.currency.trim().toUpperCase()
+			: 'CZK';
+	const periodRaw =
+		typeof salaryObj.period === 'string' ? salaryObj.period.trim().toUpperCase() : '';
+	const periodSuffix =
+		periodRaw === 'HOUR'
+			? ' / hour'
+			: periodRaw === 'DAY'
+				? ' / day'
+				: periodRaw === 'YEAR'
+					? ' / year'
+					: periodRaw === 'MONTH'
+						? ' / month'
+						: '';
+
+	const rangeText =
+		min !== null && max !== null && min !== max ? `${min} – ${max}` : String(min ?? max);
+	return `${rangeText} ${currency}${periodSuffix}`;
+}
+
+/**
+ * Extracts Next.js App Router RSC payload (`self.__next_f.push`) metadata from
+ * `beta.jobs.cz` search pages using a bounded flight-stream scanner.
+ */
+function extractBetaSearchRscData($: cheerio.CheerioAPI, pageUrl: string): BetaRscSearchData {
+	const rscStream = extractNextFlightStream($);
+	if (!rscStream) {
+		return {
+			totalItems: null,
+			items: [],
+			itemsById: new Map(),
+		};
+	}
+
+	const totalMatch = /"(?:totalItems|number_of_results)"\s*:\s*(\d{1,9})/.exec(rscStream);
+	const totalItems = totalMatch ? Number.parseInt(totalMatch[1], 10) : null;
+
+	const items: BetaRscSearchItem[] = [];
+	const itemsById = new Map<string, BetaRscSearchItem>();
+	const itemsMarker = '"currentPageItems":[';
+	let searchFrom = 0;
+
+	while (searchFrom < rscStream.length) {
+		const markerIdx = rscStream.indexOf(itemsMarker, searchFrom);
+		if (markerIdx === -1) break;
+		const arrayStart = markerIdx + itemsMarker.length - 1;
+		const rawArray = extractBalancedJsonArray(rscStream, arrayStart);
+		searchFrom = arrayStart + 1;
+		if (!rawArray) continue;
+
+		let parsed: unknown;
+		try {
+			parsed = JSON.parse(rawArray) as unknown;
+		} catch {
+			continue;
+		}
+		if (!Array.isArray(parsed)) continue;
+
+		for (const entry of parsed) {
+			const rec = asRecord(entry);
+			if (!rec) continue;
+
+			const metadata = asRecord(rec.metadata);
+			const advert = asRecord(rec.advert);
+			const companyObj = asRecord(rec.company);
+			const extended = asRecord(rec.extended);
+			const deprecated = asRecord(rec.deprecated);
+
+			const advertId = typeof metadata?.advertId === 'string' ? metadata.advertId.trim() : '';
+			if (!advertId) continue;
+
+			const rawRecId = deprecated?.recruitmentId;
+			const recruitmentId =
+				typeof rawRecId === 'number' && Number.isInteger(rawRecId) && rawRecId > 0
+					? String(rawRecId)
+					: typeof rawRecId === 'string' && /^\d{5,14}$/.test(rawRecId.trim())
+						? rawRecId.trim()
+						: null;
+
+			const careerPage = asRecord(extended?.careerPage);
+			const careerPageUrl =
+				typeof careerPage?.url === 'string' ? resolveAbsoluteUrl(careerPage.url, pageUrl) : null;
+
+			const publishedAt =
+				typeof metadata?.publishedAt === 'string' ? cleanText(metadata.publishedAt) || null : null;
+			const title = typeof advert?.title === 'string' ? cleanText(advert.title) || null : null;
+			const rawLang = typeof advert?.language === 'string' ? advert.language.toLowerCase() : '';
+			const language: ResolvedLanguage | null =
+				rawLang === 'en' ? 'en' : rawLang === 'cs' ? 'cs' : null;
+			const companyName =
+				typeof companyObj?.publicName === 'string'
+					? cleanText(companyObj.publicName) || null
+					: null;
+
+			const workLocation = asRecord(advert?.workLocation);
+			const places = Array.isArray(workLocation?.places) ? workLocation.places : [];
+			const locations: string[] = [];
+			for (const place of places) {
+				const placeRec = asRecord(place);
+				if (!placeRec) continue;
+				const rawLabel =
+					typeof placeRec.label === 'string'
+						? placeRec.label
+						: typeof placeRec.city === 'string'
+							? placeRec.city
+							: '';
+				if (rawLabel) {
+					const cleaned = cleanText(rawLabel);
+					if (cleaned && !locations.includes(cleaned)) locations.push(cleaned);
+				}
+			}
+
+			const salaryRaw = formatBetaRscSalary(asRecord(advert?.salary));
+
+			const jobTypeTags: string[] = [];
+			const jobTypesObj = asRecord(advert?.jobTypes);
+			if (jobTypesObj && Array.isArray(jobTypesObj.types)) {
+				for (const jt of jobTypesObj.types) {
+					if (typeof jt === 'string') {
+						const mapped = BETA_RSC_JOB_TYPE_LABELS[jt] ?? jt;
+						if (!jobTypeTags.includes(mapped)) jobTypeTags.push(mapped);
+					}
+				}
+			}
+			const locationType = typeof workLocation?.type === 'string' ? workLocation.type : '';
+			if (locationType === 'REMOTE') {
+				jobTypeTags.push('Remote');
+			} else if (locationType === 'HYBRID') {
+				jobTypeTags.push('Hybrid');
+			} else if (locationType === 'WORK_MOSTLY_FROM_HOME') {
+				jobTypeTags.push('Práce převážně z domova');
+			} else if (locationType === 'PARTIAL_WORK_FROM_HOME') {
+				jobTypeTags.push('Možnost práce z domova');
+			}
+
+			const item: BetaRscSearchItem = {
+				advertId,
+				recruitmentId,
+				careerPageUrl,
+				title,
+				language,
+				companyName,
+				locations,
+				salaryRaw,
+				publishedAt,
+				jobTypeTags,
+			};
+			items.push(item);
+			itemsById.set(advertId, item);
+			if (recruitmentId) itemsById.set(recruitmentId, item);
+		}
+	}
+
+	return {
+		totalItems: totalItems !== null && Number.isFinite(totalItems) ? totalItems : null,
+		items,
+		itemsById,
+	};
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const BETA_UUID_PATH_RE =
+	/\/(?:nabidka|work|job)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+const ORIGIN_UUID_PARAM_RE =
+	/[?&]originJobAdUuid=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+const CAPYBARA_PD_ID_RE = /\/pd\/(\d{5,14})(?:[/?#]|$)/i;
+
 function deriveJobIdFromUrl(url: string, fallbackAttr?: string): string {
-	if (fallbackAttr && /^\d+$/.test(fallbackAttr.trim())) {
-		return fallbackAttr.trim();
+	if (fallbackAttr) {
+		const trimmed = fallbackAttr.trim().replace(/^advert-/i, '');
+		if (/^\d+$/.test(trimmed) || UUID_RE.test(trimmed)) {
+			return trimmed;
+		}
 	}
 	const classified = classifyJobsCzUrl(url);
 	if (classified.jobId) return classified.jobId;
+	const betaPathMatch = BETA_UUID_PATH_RE.exec(url);
+	if (betaPathMatch) return betaPathMatch[1];
+	const originUuidMatch = ORIGIN_UUID_PARAM_RE.exec(url);
+	if (originUuidMatch) return originUuidMatch[1];
+	const pdMatch = CAPYBARA_PD_ID_RE.exec(url);
+	if (pdMatch) return pdMatch[1];
 	const numericMatch = /(\d{6,14})/.exec(url);
 	if (numericMatch) return numericMatch[1];
 	let hash = 0;
@@ -219,7 +546,7 @@ function deriveJobIdFromUrl(url: string, fallbackAttr?: string): string {
 }
 
 const BONUS_OR_REFERRAL_RE =
-	/(?:n[aá]borov[yý]\s*(?:p[rř][ií]sp[eě]vek|bonus)|odm[eě]n[auy]\s*za\s*doporu[cč]en[ií]|doporu[cč]en[ií]|referral(?:\s*bonus)?|sign[\s-]?on(?:\s*bonus)?|signing\s*bonus|\bbonus\b)/i;
+	/(?:n[aá]borov[yý]\s*(?:p[rř][ií]sp[eě]vek|bonus)|odm[eě]n[auy]\s*za\s*doporu[cč]en[ií]|doporu[cč]en[ií]|referral(?:\s*bonus)?|sign[\s-]?on(?:\s*bonus)?|signing\s*bonus|\bbonus\b|\b1[34]\.\s*(?:plat|mzda)\b|\b1[34](?:th)?\s*(?:month\s*)?salary\b)/i;
 
 const BODY_SALARY_EXCLUSION_RE =
 	/(?:n[aá]borov|za\s*doporu[cč]en|za\s*n[aá]stup|referral|sign[\s-]?on|signing\s*bonus|\bbonus|stravenk|meal\s*(?:voucher|allowance|contribution)|cafeteri|kafeteri|flexipass|benefi|p[rř][ií]sp[eě]vek|penzijn|pension|rozpo[cč]et|budget|kur[sz]|course|ob[eě]d|doprav|smartphone|smart\s*phone|phone|telefon|laptop|notebook|multisport|slev[auy]|discount|every\s+\d+\s+years?|ka[zž]d[yýeé]\s+\d+\s+(?:rok|let))/i;
@@ -238,8 +565,10 @@ function looksLikeSalaryText(text: string): boolean {
 const CATEGORY_SPLIT_RE = /\s+,\s+|,(?=\s+(?:[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]|is\/it:))/;
 
 function splitCategoryText(raw: string): readonly string[] {
+	// beta.jobs.cz renders Zařazení/Industry as all-lowercase comma-separated tokens
+	const splitPattern = /^[^A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]+$/.test(raw) ? /\s*,\s*/ : CATEGORY_SPLIT_RE;
 	const out: string[] = [];
-	for (const part of raw.split(CATEGORY_SPLIT_RE)) {
+	for (const part of raw.split(splitPattern)) {
 		const trimmed = cleanText(part);
 		if (trimmed && trimmed.length <= 80) out.push(trimmed);
 	}
@@ -335,269 +664,28 @@ function extractTitleAndEmployerSuffix(rawTitle: string): {
 	return { title: cleaned, employerHint: null };
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-	return value !== null && typeof value === 'object' && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
+function parsePositiveCount(text: string): number | null {
+	const match = /(\d{1,3}(?:[\s\u00a0]\d{3}){0,2}|\d{1,7})/.exec(text);
+	if (!match?.[1]) return null;
+	const num = Number.parseInt(match[1].replace(/[\s\u00a0]/g, ''), 10);
+	return Number.isFinite(num) ? num : null;
 }
 
-function extractNextFlightStream($: cheerio.CheerioAPI): string {
-	const chunks: string[] = [];
-	const marker = 'self.__next_f.push(';
-
-	$('script').each((_idx, el) => {
-		const text = $(el).text();
-		if (!text.includes(marker)) return;
-
-		let cursor = 0;
-		while (cursor < text.length) {
-			const start = text.indexOf(marker, cursor);
-			if (start === -1) break;
-			let pos = start + marker.length;
-
-			while (pos < text.length && /\s/.test(text[pos])) pos += 1;
-			if (text[pos] !== '[') {
-				cursor = pos + 1;
-				continue;
-			}
-			pos += 1;
-			while (pos < text.length && /\s/.test(text[pos])) pos += 1;
-			if (text[pos] !== '1') {
-				cursor = pos + 1;
-				continue;
-			}
-			pos += 1;
-			while (pos < text.length && /\s/.test(text[pos])) pos += 1;
-			if (text[pos] !== ',') {
-				cursor = pos + 1;
-				continue;
-			}
-			pos += 1;
-			while (pos < text.length && /\s/.test(text[pos])) pos += 1;
-			if (text[pos] !== '"') {
-				cursor = pos + 1;
-				continue;
-			}
-
-			const quoteStart = pos;
-			pos += 1;
-			let escaped = false;
-			while (pos < text.length) {
-				const ch = text[pos];
-				if (escaped) {
-					escaped = false;
-				} else if (ch === '\\') {
-					escaped = true;
-				} else if (ch === '"') {
-					break;
-				}
-				pos += 1;
-			}
-
-			if (pos >= text.length || text[pos] !== '"') break;
-			const literal = text.slice(quoteStart, pos + 1);
-			try {
-				const decoded = JSON.parse(literal) as unknown;
-				if (typeof decoded === 'string') {
-					chunks.push(decoded);
-				}
-			} catch {
-				// Ignore malformed flight literal
-			}
-			cursor = pos + 1;
-		}
-	});
-
-	return chunks.join('');
+function isUnlistedSalaryText(text: string): boolean {
+	return /^(?:plat\s+neuveden|mzda\s+neuvedena|salary\s+not\s+specified|not\s+specified|neuvedeno)$/i.test(
+		text.trim(),
+	);
 }
 
-function extractBalancedJsonArray(source: string, openBracketIndex: number): string | null {
-	if (source[openBracketIndex] !== '[') return null;
-	let depth = 0;
-	let inString = false;
-	let escaped = false;
-
-	for (let i = openBracketIndex; i < source.length; i += 1) {
-		const ch = source[i];
-		if (inString) {
-			if (escaped) {
-				escaped = false;
-			} else if (ch === '\\') {
-				escaped = true;
-			} else if (ch === '"') {
-				inString = false;
-			}
-			continue;
-		}
-		if (ch === '"') {
-			inString = true;
-		} else if (ch === '[') {
-			depth += 1;
-		} else if (ch === ']') {
-			depth -= 1;
-			if (depth === 0) {
-				return source.slice(openBracketIndex, i + 1);
-			}
-		}
+function extractLiValueWithoutHiddenLabel(
+	li: ReturnType<cheerio.CheerioAPI>,
+	rawLabel: string,
+): string {
+	const fullText = cleanText(li.text());
+	if (rawLabel && fullText.startsWith(rawLabel)) {
+		return cleanText(fullText.slice(rawLabel.length));
 	}
-
-	return null;
-}
-
-function formatBetaRscSalary(salaryObj: Record<string, unknown> | null): string | null {
-	if (!salaryObj) return null;
-	const min =
-		typeof salaryObj.min === 'number' && Number.isFinite(salaryObj.min) ? salaryObj.min : null;
-	const max =
-		typeof salaryObj.max === 'number' && Number.isFinite(salaryObj.max) ? salaryObj.max : null;
-	if (min === null && max === null) return null;
-
-	const currency =
-		typeof salaryObj.currency === 'string' && salaryObj.currency.trim()
-			? salaryObj.currency.trim().toUpperCase()
-			: 'CZK';
-	const periodRaw =
-		typeof salaryObj.period === 'string' ? salaryObj.period.trim().toUpperCase() : '';
-	const periodSuffix =
-		periodRaw === 'HOUR'
-			? ' / hour'
-			: periodRaw === 'DAY'
-				? ' / day'
-				: periodRaw === 'YEAR'
-					? ' / year'
-					: periodRaw === 'MONTH'
-						? ' / month'
-						: '';
-
-	const rangeText =
-		min !== null && max !== null && min !== max ? `${min} – ${max}` : String(min ?? max);
-	return `${rangeText} ${currency}${periodSuffix}`;
-}
-
-function extractBetaRscSearchCards(
-	$: cheerio.CheerioAPI,
-	pageUrl: string,
-	languageMutation: ResolvedLanguage,
-	seenIds: Set<string>,
-): { readonly cards: SearchCardSummary[]; readonly totalItems: number | null } {
-	const rscStream = extractNextFlightStream($);
-	if (!rscStream) return { cards: [], totalItems: null };
-
-	const totalMatch = /"totalItems":(\d{1,9})/.exec(rscStream);
-	const totalItems = totalMatch ? Number.parseInt(totalMatch[1], 10) : null;
-
-	const cards: SearchCardSummary[] = [];
-	const itemsMarker = '"currentPageItems":[';
-	let searchFrom = 0;
-
-	while (searchFrom < rscStream.length) {
-		const markerIdx = rscStream.indexOf(itemsMarker, searchFrom);
-		if (markerIdx === -1) break;
-		const arrayStart = markerIdx + itemsMarker.length - 1;
-		const rawArray = extractBalancedJsonArray(rscStream, arrayStart);
-		searchFrom = arrayStart + 1;
-		if (!rawArray) continue;
-
-		let parsed: unknown;
-		try {
-			parsed = JSON.parse(rawArray) as unknown;
-		} catch {
-			continue;
-		}
-		if (!Array.isArray(parsed)) continue;
-
-		for (const entry of parsed) {
-			const item = asRecord(entry);
-			if (!item) continue;
-
-			const metadata = asRecord(item.metadata);
-			const advert = asRecord(item.advert);
-			const company = asRecord(item.company);
-			const extended = asRecord(item.extended);
-			const deprecated = asRecord(item.deprecated);
-
-			const title = cleanText(typeof advert?.title === 'string' ? advert.title : '');
-			if (!title) continue;
-
-			const rawRecId = deprecated?.recruitmentId;
-			const recruitmentId =
-				typeof rawRecId === 'number' && Number.isInteger(rawRecId) && rawRecId > 0
-					? String(rawRecId)
-					: typeof rawRecId === 'string' && /^\d{5,14}$/.test(rawRecId.trim())
-						? rawRecId.trim()
-						: null;
-
-			const advertId =
-				typeof metadata?.advertId === 'string' && metadata.advertId.trim().length > 0
-					? metadata.advertId.trim()
-					: null;
-
-			const careerPage = asRecord(extended?.careerPage);
-			const careerPageUrl =
-				typeof careerPage?.url === 'string' ? resolveAbsoluteUrl(careerPage.url, pageUrl) : null;
-
-			const detailUrl = recruitmentId
-				? `https://www.jobs.cz/rpd/${recruitmentId}/`
-				: (careerPageUrl ?? (advertId ? `https://beta.jobs.cz/nabidka/${advertId}/` : null));
-			if (!detailUrl) continue;
-
-			const jobId = recruitmentId ?? advertId ?? deriveJobIdFromUrl(detailUrl);
-			if (seenIds.has(jobId)) continue;
-			seenIds.add(jobId);
-
-			const companyName =
-				cleanText(typeof company?.publicName === 'string' ? company.publicName : '') ||
-				'Unknown Employer';
-
-			const workLocation = asRecord(advert?.workLocation);
-			const places = Array.isArray(workLocation?.places) ? workLocation.places : [];
-			const firstPlace = places.length > 0 ? asRecord(places[0]) : null;
-			const location =
-				cleanText(
-					typeof firstPlace?.label === 'string'
-						? firstPlace.label
-						: typeof firstPlace?.city === 'string'
-							? firstPlace.city
-							: '',
-				) || 'Czech Republic';
-
-			const salaryRaw = formatBetaRscSalary(asRecord(advert?.salary));
-			const publishedRelativeRaw =
-				cleanText(typeof metadata?.publishedAt === 'string' ? metadata.publishedAt : '') || null;
-
-			const itemLanguage: ResolvedLanguage =
-				advert?.language === 'en' ? 'en' : advert?.language === 'cs' ? 'cs' : languageMutation;
-
-			const tags: string[] = [];
-			const locationType = typeof workLocation?.type === 'string' ? workLocation.type : '';
-			if (locationType === 'REMOTE') {
-				tags.push('Remote');
-			} else if (locationType === 'HYBRID') {
-				tags.push('Hybrid');
-			} else if (locationType === 'WORK_MOSTLY_FROM_HOME') {
-				tags.push('Práce převážně z domova');
-			} else if (locationType === 'PARTIAL_WORK_FROM_HOME') {
-				tags.push('Možnost práce z domova');
-			}
-
-			cards.push({
-				jobId,
-				title,
-				company: companyName,
-				location,
-				detailUrl,
-				salaryRaw,
-				publishedRelativeRaw,
-				languageMutation: itemLanguage,
-				tags,
-			});
-		}
-	}
-
-	return {
-		cards,
-		totalItems: totalItems !== null && Number.isFinite(totalItems) ? totalItems : null,
-	};
+	return cleanText(li.clone().find('.accessibility-hidden, .sr-only').remove().end().text());
 }
 
 export function extractSearchPage(
@@ -611,6 +699,7 @@ export function extractSearchPage(
 	const languageMutation: ResolvedLanguage =
 		htmlLang.startsWith('en') || classifiedPage.languageMutation === 'en' ? 'en' : 'cs';
 
+	const rsc = extractBetaSearchRscData($, pageUrl);
 	const cards: SearchCardSummary[] = [];
 	const seenIds = new Set<string>();
 
@@ -618,33 +707,45 @@ export function extractSearchPage(
 		'article.SearchResultCard',
 		'[data-test="search-result-card"]',
 		'article[data-job-id]',
+		'article[id^="advert-"]',
+		'article[class*="_JobCard"]',
+		'article[class*="SearchResultsItem"]',
 	].join(', ');
 
 	$(cardSelectors).each((_idx, el) => {
 		const card = $(el);
 		const linkEl = card
 			.find(
-				'a.SearchResultCard__titleLink, a[data-link="jd-detail"], a[href*="/rpd/"], a[href*="/fp/"], a[href*="/nabidka/"], h2 a, h3 a',
+				'a.SearchResultCard__titleLink, a[data-testid="advert-link"], a[data-link="jd-detail"], a[href*="/rpd/"], a[href*="/fp/"], a[href*="/nabidka/"], a[href*="/en/work/"], a[href*="/job/"], a[href*="/pd/"], h2 a, h3 a',
 			)
 			.first();
 		const detailUrl = resolveAbsoluteUrl(linkEl.attr('href'), pageUrl);
 		if (!detailUrl) return;
 
+		const rawCardId = card.attr('id') ?? '';
+		const advertUuidAttr = rawCardId.startsWith('advert-')
+			? rawCardId.slice('advert-'.length)
+			: undefined;
 		const attrJobId =
 			linkEl.attr('data-jobad-id') ??
 			linkEl.attr('data-jobad-recruitment-process-id') ??
-			card.attr('data-job-id');
+			card.attr('data-job-id') ??
+			advertUuidAttr;
 		const jobId = deriveJobIdFromUrl(detailUrl, attrJobId);
 		if (seenIds.has(jobId)) return;
 		seenIds.add(jobId);
 
+		const rscItem = rsc.itemsById.get(jobId);
+
 		const title =
 			cleanText(linkEl.text()) ||
 			cleanText(card.find('h2, h3').first().attr('data-test-ad-title')) ||
-			cleanText(card.find('h2, h3').first().text());
+			cleanText(card.find('h2, h3').first().text()) ||
+			rscItem?.title ||
+			'';
 		if (!title) return;
 
-		// Employer name: explicit selector -> first non-locality/non-atmoskop footerItem -> company logo alt
+		// Employer name: explicit selector -> classic footerItem -> beta labeled <li> -> logo alt -> RSC
 		let company = cleanText(
 			card
 				.find(
@@ -666,40 +767,119 @@ export function extractSearchPage(
 				}
 			});
 		}
-		if (!company) {
-			company = cleanText(card.find('.SearchResultCard__logo img').first().attr('alt'));
-		}
-		if (!company) company = 'Unknown Employer';
 
-		const location =
-			cleanText(
-				card
-					.find(
-						'[data-test="serp-locality"], .SearchResultCard__footerItem--locality, .SearchResultCard__location',
-					)
-					.first()
-					.text(),
-			) || 'Czech Republic';
+		let location = cleanText(
+			card
+				.find(
+					'[data-test="serp-locality"], .SearchResultCard__footerItem--locality, .SearchResultCard__location',
+				)
+				.first()
+				.text(),
+		);
 
 		let salaryRaw =
 			cleanText(card.find('[data-test="serp-salary"], .SearchResultCard__salary').first().text()) ||
 			null;
 
 		const tags: string[] = [];
+		const pushTag = (tagText: string) => {
+			if (tagText && tagText.length <= 80 && !tags.includes(tagText)) {
+				tags.push(tagText);
+			}
+		};
+
+		const cardClass = card.attr('class') ?? '';
+		const isBetaCard =
+			rawCardId.startsWith('advert-') ||
+			cardClass.includes('_JobCard') ||
+			cardClass.includes('SearchResultsItem') ||
+			card.find('a[data-testid="advert-link"]').length > 0;
+
+		if (isBetaCard) {
+			card.find('ul li:not(.SearchResultCard__footerItem)').each((_lIdx, lEl) => {
+				const li = $(lEl);
+				const rawHidden = cleanText(li.find('.accessibility-hidden, .sr-only').first().text());
+				if (rawHidden) {
+					const label = rawHidden.replace(/:$/, '').toLowerCase();
+					const value = extractLiValueWithoutHiddenLabel(li, rawHidden);
+					if (!value) return;
+					if (/^(?:lokalita|location)$/.test(label)) {
+						if (!location) location = value;
+						return;
+					}
+					if (
+						/^(?:název firmy|nazev firmy|společnost|spolecnost|firma|company name|company|employer)$/.test(
+							label,
+						)
+					) {
+						if (!company) company = value;
+						return;
+					}
+					if (/^(?:plat|mzda|salary)$/.test(label)) {
+						if (!salaryRaw && !isUnlistedSalaryText(value)) salaryRaw = value;
+						return;
+					}
+					if (/^(?:typ úvazku|typ uvazku|employment type)$/.test(label)) {
+						pushTag(value);
+					}
+					return;
+				}
+
+				const text = cleanText(li.text());
+				if (!text || /atmoskop|hodnocení|hodnoceni|ratings?\s+on/i.test(text)) return;
+				if (!salaryRaw && looksLikeSalaryText(text)) {
+					salaryRaw = text;
+				} else if (!looksLikeSalaryText(text)) {
+					pushTag(text);
+				}
+			});
+		}
+
 		card.find('.SearchResultCard__body .Tag, .Tag--success, .Tag--neutral').each((_tIdx, tEl) => {
-			const tagText = cleanText($(tEl).text());
+			const tagEl = $(tEl);
+			const rawHidden = cleanText(tagEl.find('.accessibility-hidden, .sr-only').first().text());
+			const tagText = rawHidden
+				? extractLiValueWithoutHiddenLabel(tagEl, rawHidden)
+				: cleanText(tagEl.text());
 			if (!tagText) return;
 			if (!salaryRaw && looksLikeSalaryText(tagText)) {
 				salaryRaw = tagText;
-			} else if (!looksLikeSalaryText(tagText) && tagText.length <= 80) {
-				tags.push(tagText);
+			} else if (!looksLikeSalaryText(tagText)) {
+				pushTag(tagText);
 			}
 		});
 
-		const publishedRelativeRaw =
-			cleanText(
-				card.find('[data-test="serp-published"], .SearchResultCard__status, time').first().text(),
-			) || null;
+		if (!company) {
+			company = cleanText(
+				card
+					.find('.SearchResultCard__logo img, .PartnerLogo img, [class*="Logo"] img')
+					.first()
+					.attr('alt'),
+			);
+		}
+		if (!company && rscItem?.companyName) {
+			company = rscItem.companyName;
+		}
+		if (!company) company = 'Unknown Employer';
+
+		if (!location && rscItem && rscItem.locations.length > 0) {
+			location = rscItem.locations.join(' / ');
+		}
+		if (!location) location = 'Czech Republic';
+
+		if (!salaryRaw && rscItem?.salaryRaw) {
+			salaryRaw = rscItem.salaryRaw;
+		}
+
+		const domPublished = cleanText(
+			card
+				.find(
+					'[data-test="serp-published"], .SearchResultCard__status, [class*="StatusNote"], time',
+				)
+				.first()
+				.text(),
+		);
+		const publishedRelativeRaw = rscItem?.publishedAt ?? (domPublished || null);
 
 		cards.push({
 			jobId,
@@ -714,34 +894,67 @@ export function extractSearchPage(
 		});
 	});
 
-	let rscTotalItems: number | null = null;
-	if (cards.length === 0) {
-		const rscFallback = extractBetaRscSearchCards($, pageUrl, languageMutation, seenIds);
-		cards.push(...rscFallback.cards);
-		rscTotalItems = rscFallback.totalItems;
+	// Fallback: synthesize search cards from Next.js RSC payload when DOM renders no cards
+	if (cards.length === 0 && rsc.items.length > 0) {
+		for (const item of rsc.items) {
+			if (!item.title) continue;
+			const itemLang = item.language ?? languageMutation;
+			const fallbackHref =
+				itemLang === 'en' ? `/en/work/${item.advertId}/` : `/nabidka/${item.advertId}/`;
+			const detailUrl = item.recruitmentId
+				? `https://www.jobs.cz/rpd/${item.recruitmentId}/`
+				: (item.careerPageUrl ?? resolveAbsoluteUrl(fallbackHref, pageUrl));
+			if (!detailUrl) continue;
+			const jobId = item.recruitmentId ?? item.advertId ?? deriveJobIdFromUrl(detailUrl);
+			if (seenIds.has(jobId)) continue;
+			seenIds.add(jobId);
+			cards.push({
+				jobId,
+				title: item.title,
+				company: item.companyName ?? 'Unknown Employer',
+				location: item.locations.join(' / ') || 'Czech Republic',
+				detailUrl,
+				salaryRaw: item.salaryRaw,
+				publishedRelativeRaw: item.publishedAt,
+				languageMutation: itemLang,
+				tags: [...item.jobTypeTags],
+			});
+		}
 	}
 
-	const nextHref = $('a[rel="next"], a.Pagination__button--next, [data-test="pagination-next"]')
+	const nextHref = $(
+		'a[rel="next"], a.Pagination__button--next, a.Pagination__link--next, [data-test="pagination-next"], a[data-testid="pagination-next"]',
+	)
 		.first()
 		.attr('href');
 	const nextPageUrl = resolveAbsoluteUrl(nextHref, pageUrl);
 
-	const countText = cleanText(
-		$('[data-test="serp-count"], .SearchHeader__count, h1').first().text(),
+	const explicitCountText = cleanText(
+		$('[data-test="serp-count"], .SearchHeader__count').first().text(),
 	);
-	const countMatch = /(\d[\d\s\u00a0]{0,7})/.exec(countText);
-	const domCountHint = countMatch
-		? Number.parseInt(countMatch[1].replace(/[\s\u00a0]/g, ''), 10)
-		: null;
-	const totalCountHint =
-		domCountHint !== null && Number.isFinite(domCountHint) ? domCountHint : rscTotalItems;
+	let totalCountHint = parsePositiveCount(explicitCountText);
+	if (totalCountHint === null && rsc.totalItems !== null) {
+		totalCountHint = rsc.totalItems;
+	}
+	if (totalCountHint === null) {
+		const bodyText = cleanText($('main, body').first().text().slice(0, 8000));
+		const betaCountMatch =
+			/(?:našli jsme|we found|found)\s+(\d{1,3}(?:[\s\u00a0]\d{3}){0,2}|\d{1,7})\s+(?:nabídek|nabídky|nabídku|jobs?|offers?)/i.exec(
+				bodyText,
+			);
+		if (betaCountMatch?.[1]) {
+			totalCountHint = parsePositiveCount(betaCountMatch[1]);
+		}
+	}
+	if (totalCountHint === null) {
+		totalCountHint = parsePositiveCount(cleanText($('h1').first().text()));
+	}
 
 	return {
 		languageMutation,
 		cards,
 		nextPageUrl,
-		totalCountHint:
-			totalCountHint !== null && Number.isFinite(totalCountHint) ? totalCountHint : null,
+		totalCountHint,
 	};
 }
 
@@ -840,9 +1053,13 @@ function parseStructuredInfoItems($: cheerio.CheerioAPI): ParsedInfoItems {
 		if (!label || !value) return;
 
 		if (/^(?:společnost|spolecnost|firma|employer|company)$/.test(label)) {
-			// Strip trailing "(zaměstnavatel)" / "(employer)" annotation on beta.jobs.cz
+			// Strip trailing "Zjistit více o firmě" / "(zaměstnavatel)" / "(personální agentura)" on beta.jobs.cz
 			const cleanedCompany = value
-				.replace(/\s*\((?:zaměstnavatel|agentura|employer|agency)\)\s*$/i, '')
+				.replace(/\s*(?:Zjistit více o\s*firmě|Learn more about the company)\s*$/i, '')
+				.replace(
+					/\s*\((?:zaměstnavatel|personální\s+agentura|agentura|employer|recruitment\s+agency|agency)\)\s*$/i,
+					'',
+				)
 				.trim();
 			if (cleanedCompany && !company) {
 				company = cleanedCompany;
@@ -850,13 +1067,21 @@ function parseStructuredInfoItems($: cheerio.CheerioAPI): ParsedInfoItems {
 			}
 			return;
 		}
-		if (/^(?:místo pracoviště|misto pracoviste|lokalita|location|workplace)$/.test(label)) {
-			const cleanedLoc = value.replace(/\s*(?:Ukázat na mapě|Show on map)\s*$/i, '').trim();
+		if (
+			/^(?:místo pracoviště|misto pracoviste|lokalita|work\s*location|location|workplace)$/.test(
+				label,
+			)
+		) {
+			const cleanedLoc = value
+				.split(/\s*(?:Ukázat na\s*mapě|Show on map)\s*/i)
+				.map((part) => part.trim())
+				.filter(Boolean)
+				.join(' / ');
 			if (cleanedLoc && !location) location = cleanedLoc;
 			return;
 		}
 		if (/^(?:mzda|plat|salary|odměna)$/.test(label)) {
-			if (!salary) salary = value;
+			if (!salary && !isUnlistedSalaryText(value)) salary = value;
 			return;
 		}
 		if (
@@ -873,12 +1098,14 @@ function parseStructuredInfoItems($: cheerio.CheerioAPI): ParsedInfoItems {
 			languages.push(value);
 			return;
 		}
-		if (/^(?:zařazeno|zarazeno|zařazení|zarazeni|listed in|obor|field|category)$/.test(label)) {
+		if (
+			/^(?:zařazeno|zarazeno|zařazení|zarazeni|listed in|obor|field|category|industry)$/.test(label)
+		) {
 			categories.push(...splitCategoryText(value));
 			return;
 		}
 		if (
-			/^(?:typ pracovního poměru|typ pracovniho pomeru|pracovní poměr|pracovni pomer|typ smluvního vztahu|typ smluvniho vztahu|smluvní vztah|smluvni vztah|employment form|employment contract|employment type|contract type)$/.test(
+			/^(?:typ pracovního poměru|typ pracovniho pomeru|pracovní poměr|pracovni pomer|typ smluvního vztahu|typ smluvniho vztahu|smluvní vztah|smluvni vztah|employment form|employment contract|employment type|employment relationship|contractual relationship|contract type)$/.test(
 				label,
 			)
 		) {
@@ -1054,7 +1281,7 @@ export function extractJobDetail(
 		resolveAbsoluteUrl(
 			infoItems.companyHref ??
 				$(
-					'[data-test="jd-employer-link"], a.JobDetail__companyLink, [class*="CompanyProfileHeader"] a[href*="/fp/"]',
+					'[data-test="jd-employer-link"], a.JobDetail__companyLink, [class*="CompanyProfileHeader"] a[href*="/fp/"], a[href*="/firma/"], a[href*="/en/company-profile/"]',
 				)
 					.first()
 					.attr('href'),
@@ -1150,7 +1377,7 @@ export function extractJobDetail(
 		}
 	}
 	$(
-		'[data-test="jd-benefits"], [data-test="jd-benefit"], .JobDetail__benefits li, .BenefitList li, [class*="Benefit"] .Tag',
+		'[data-test="jd-benefits"], [data-test="jd-benefit"], [data-testid^="benefit-item-"], .JobDetail__benefits li, .BenefitList li, [class*="Benefit"] .Tag',
 	).each((_idx, el) => {
 		const clean = cleanText($(el).text());
 		if (clean && clean.length <= 80 && !looksLikeSalaryText(clean)) {
@@ -1209,13 +1436,18 @@ export function extractJobDetail(
 	// Salary (only accept title as salary hint when it actually parses to a numeric salary)
 	const titleSalaryHint =
 		looksLikeSalaryText(title) && normalizeSalary(title).salaryMin !== null ? title : null;
+	const domSalaryText = cleanText(
+		$(
+			'[data-test="jd-salary"], [class*="Salary"]:not([class*="--disabled"]), .JobDetail__salary, .SalaryBadge',
+		)
+			.first()
+			.text(),
+	);
+	const validDomSalary =
+		domSalaryText && !isUnlistedSalaryText(domSalaryText) ? domSalaryText : null;
 	const salaryRaw =
 		formatJsonLdSalary(jsonLd?.baseSalary) ||
-		cleanText(
-			$('[data-test="jd-salary"], [class*="Salary"], .JobDetail__salary, .SalaryBadge')
-				.first()
-				.text(),
-		) ||
+		validDomSalary ||
 		infoItems.salary ||
 		options.cardFallback?.salaryRaw ||
 		titleSalaryHint ||
@@ -1288,7 +1520,7 @@ export function extractJobDetail(
 	const externalAtsUrl = resolveAbsoluteUrl(externalAtsHref, pageUrl);
 
 	const applyHref = $(
-		'a[data-test="jd-reply-button-top"], a[data-test="jd-reply-button-down"], a[data-test="jd-apply"], a.JobDetail__applyButton, a[href*="/odpovedni-formular/"]',
+		'a[data-test="jd-reply-button-top"], a[data-test="jd-reply-button-down"], a[data-test="jd-apply"], a[data-testid="reply-button"], a.JobDetail__applyButton, a[href*="/odpovedni-formular/"], a[href*="/en/application-form/"]',
 	)
 		.first()
 		.attr('href');

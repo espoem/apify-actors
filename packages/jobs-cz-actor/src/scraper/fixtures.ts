@@ -333,3 +333,326 @@ export function createDeterministicFixtures(): FixtureBundle {
 		externalAtsPages,
 	};
 }
+
+export function createBetaFixtures(): FixtureBundle {
+	const rscCsPayload = JSON.stringify({
+		totalItems: 1573,
+		currentPageItems: [
+			{
+				metadata: {
+					advertId: '31981291-2ae7-4a9c-8799-4bad43e05044',
+					publishedAt: '2026-12-04T09:48:07+01:00',
+					publishedTo: '2027-01-04T23:59:59+01:00',
+					updated: '2026-12-04T08:48:09+00:00',
+				},
+				advert: {
+					title: 'Mistr strojírenské precizní výroby',
+					language: 'cs',
+					jobTypes: { types: ['FULL_TIME'] },
+					workLocation: {
+						places: [{ label: 'Brno', region: 'Jihomoravský', city: 'Brno' }],
+						type: 'ON_SITE',
+					},
+					salary: { min: 50000, max: 75000, currency: 'CZK', period: 'MONTH', displayMode: 'NO' },
+				},
+				company: { id: '7carpc', publicName: 'People Consulting s.r.o.' },
+			},
+			{
+				metadata: {
+					advertId: '9c76c9cc-c586-4604-bb4f-63dc3f4e50ef',
+					publishedAt: '2026-12-04T09:46:27+01:00',
+					publishedTo: '2027-01-03T23:59:59+01:00',
+					updated: '2026-12-04T08:46:30+00:00',
+				},
+				advert: {
+					title: 'Softwarový specialista/tka pro výrobní automatizaci',
+					language: 'cs',
+					jobTypes: { types: ['FULL_TIME'] },
+					workLocation: {
+						places: [{ label: 'Brno-Trnitá', region: 'Jihomoravský', city: 'Brno' }],
+						type: 'HYBRID',
+					},
+					salary: { min: 40000, max: 65000, currency: 'CZK', period: 'MONTH', displayMode: 'YES' },
+				},
+				company: { id: '8xnnde', publicName: 'B:TECH, a.s.' },
+			},
+		],
+	});
+
+	const rscPushCs = `self.__next_f.push(${JSON.stringify([1, `31:["$L74",null,${rscCsPayload}]\n`])})`;
+
+	const csSearchPage1 = `<!doctype html>
+<html lang="cs">
+<body>
+	<main>
+		<h1>Výsledky vyhledávání</h1>
+		<div class="typography-body-medium-regular">Našli jsme <strong class="typography-body-medium-bold">1\u00a0573</strong> nabídek</div>
+		<article id="advert-31981291-2ae7-4a9c-8799-4bad43e05044" class="ki5xOq_JobCard dQ1YOa_SearchResultsItem">
+			<header class="A6YY6q_JobCardHeader">
+				<h2 data-testid="job-card-title" class="WnovSW_JobCardTitle">
+					<a data-testid="advert-link" href="/nabidka/31981291-2ae7-4a9c-8799-4bad43e05044/?rps=2233">Mistr strojírenské precizní výroby</a>
+				</h2>
+				<div class="dQ1YOa_StatusNote"><span>Příležitost dne</span></div>
+				<div class="PartnerLogo"><img alt="People Consulting s.r.o." /></div>
+			</header>
+			<div class="V4L_zG_JobCardBody">
+				<ul class="dQ1YOa_Description">
+					<li><span class="accessibility-hidden">Lokalita:</span><span>Brno<span data-testid="job-card-description-delimiter"></span></span></li>
+					<li><span class="accessibility-hidden">Název firmy:</span><span>People Consulting s.r.o.<span data-testid="job-card-description-delimiter"></span></span></li>
+					<li><span class="accessibility-hidden">Typ úvazku:</span><span>Plný úvazek</span></li>
+				</ul>
+			</div>
+		</article>
+		<article id="advert-9c76c9cc-c586-4604-bb4f-63dc3f4e50ef" class="ki5xOq_JobCard dQ1YOa_SearchResultsItem">
+			<header class="A6YY6q_JobCardHeader">
+				<h2 data-testid="job-card-title" class="WnovSW_JobCardTitle">
+					<a data-testid="advert-link" href="/firma/8xnnde-b-tech-a-s/nabidka/9c76c9cc-c586-4604-bb4f-63dc3f4e50ef/?rps=2233">Softwarový specialista/tka pro výrobní automatizaci</a>
+				</h2>
+				<div class="dQ1YOa_StatusNote"><span>Právě přidaná</span></div>
+			</header>
+			<div class="V4L_zG_JobCardBody">
+				<ul class="dQ1YOa_Description">
+					<li><span class="accessibility-hidden">Lokalita:</span><span>Brno-Trnitá + 1 další lokalita<span data-testid="job-card-description-delimiter"></span></span></li>
+					<li><span class="accessibility-hidden">Název firmy:</span><span>B:TECH, a.s.<span data-testid="job-card-description-delimiter"></span></span></li>
+					<li><span class="accessibility-hidden">Typ úvazku:</span><span>Plný úvazek</span></li>
+				</ul>
+				<ul data-testid="search-results-item-highlights">
+					<li class="Tag Tag--success"><span class="accessibility-hidden">Plat:</span>40\u00a0000 – 65\u00a0000 Kč/měsíc</li>
+					<li class="Tag Tag--neutral">Možnost práce z\u00a0domova</li>
+				</ul>
+				<ul>
+					<li>62 hodnocení na\u00a0Atmoskop.cz</li>
+				</ul>
+			</div>
+		</article>
+		<article id="advert-b649b490-411f-4b72-9bc8-b363eb82e81b" class="ki5xOq_JobCard dQ1YOa_SearchResultsItem">
+			<header class="A6YY6q_JobCardHeader">
+				<h2 data-testid="job-card-title" class="WnovSW_JobCardTitle">
+					<a data-testid="advert-link" href="https://aricoma.jobs.cz/pd/2001513113?originJobAdUuid=b649b490-411f-4b72-9bc8-b363eb82e81b&rps=2233">SAP FI/CO Consultant (Praha / Brno)</a>
+				</h2>
+				<div class="dQ1YOa_StatusNote"><span>Dnešní nabídka</span></div>
+			</header>
+			<div class="V4L_zG_JobCardBody">
+				<ul class="dQ1YOa_Description">
+					<li><span class="accessibility-hidden">Lokalita:</span><span>Brno<span data-testid="job-card-description-delimiter"></span></span></li>
+					<li><span class="accessibility-hidden">Název firmy:</span><span>Aricoma<span data-testid="job-card-description-delimiter"></span></span></li>
+					<li><span class="accessibility-hidden">Typ úvazku:</span><span>Plný úvazek</span></li>
+					<li>Možnost práce z\u00a0domova</li>
+					<li>152 hodnocení na\u00a0Atmoskop.cz</li>
+				</ul>
+			</div>
+		</article>
+		<article class="ModalDialog"><h2>Filter modal should not be parsed</h2></article>
+		<a class="Pagination__link" rel="next" href="?page=2">Další</a>
+	</main>
+	<script>${rscPushCs}</script>
+</body>
+</html>`;
+
+	const enSearchPage1 = `<!doctype html>
+<html lang="en">
+<body>
+	<main>
+		<h1>Search results</h1>
+		<div class="typography-body-medium-regular">We found <strong class="typography-body-medium-bold">1\u00a0573</strong> jobs</div>
+		<article id="advert-31981291-2ae7-4a9c-8799-4bad43e05044" class="ki5xOq_JobCard dQ1YOa_SearchResultsItem">
+			<header class="A6YY6q_JobCardHeader">
+				<h2 data-testid="job-card-title" class="WnovSW_JobCardTitle">
+					<a data-testid="advert-link" href="/en/work/31981291-2ae7-4a9c-8799-4bad43e05044/?rps=2233">Precision Manufacturing Supervisor</a>
+				</h2>
+				<div class="dQ1YOa_StatusNote"><span>Featured job</span></div>
+			</header>
+			<div class="V4L_zG_JobCardBody">
+				<ul class="dQ1YOa_Description">
+					<li><span class="accessibility-hidden">Location:</span><span>Brno<span data-testid="job-card-description-delimiter"></span></span></li>
+					<li><span class="accessibility-hidden">Company name:</span><span>People Consulting s.r.o.<span data-testid="job-card-description-delimiter"></span></span></li>
+					<li><span class="accessibility-hidden">Employment type:</span><span>Full time</span></li>
+				</ul>
+			</div>
+		</article>
+		<article id="advert-9c76c9cc-c586-4604-bb4f-63dc3f4e50ef" class="ki5xOq_JobCard dQ1YOa_SearchResultsItem">
+			<header class="A6YY6q_JobCardHeader">
+				<h2 data-testid="job-card-title" class="WnovSW_JobCardTitle">
+					<a data-testid="advert-link" href="/en/company-profile/8xnnde-b-tech-a-s/job/9c76c9cc-c586-4604-bb4f-63dc3f4e50ef/?rps=2233">Industrial Automation Software Specialist</a>
+				</h2>
+				<div class="dQ1YOa_StatusNote"><span>Just added</span></div>
+			</header>
+			<div class="V4L_zG_JobCardBody">
+				<ul class="dQ1YOa_Description">
+					<li><span class="accessibility-hidden">Location:</span><span>Brno-Trnitá + 1 additional location<span data-testid="job-card-description-delimiter"></span></span></li>
+					<li><span class="accessibility-hidden">Company name:</span><span>B:TECH, a.s.<span data-testid="job-card-description-delimiter"></span></span></li>
+					<li><span class="accessibility-hidden">Employment type:</span><span>Full time</span></li>
+				</ul>
+				<ul data-testid="search-results-item-highlights">
+					<li class="Tag Tag--success"><span class="accessibility-hidden">Salary:</span>40\u00a0000 – 65\u00a0000 CZK/month</li>
+					<li class="Tag Tag--neutral">Option to work from home</li>
+				</ul>
+				<ul>
+					<li>62 rating on Atmoskop.cz</li>
+				</ul>
+			</div>
+		</article>
+		<a class="Pagination__link" rel="next" href="?page=2">Next</a>
+	</main>
+	<script>${rscPushCs}</script>
+</body>
+</html>`;
+
+	const detailPages: Record<string, string> = {
+		'https://beta.jobs.cz/firma/8xnnde-b-tech-a-s/nabidka/9c76c9cc-c586-4604-bb4f-63dc3f4e50ef/': `<!doctype html>
+<html lang="cs">
+<head>
+	<link rel="canonical" href="https://beta.jobs.cz/firma/8xnnde-b-tech-a-s/nabidka/9c76c9cc-c586-4604-bb4f-63dc3f4e50ef/" />
+	<script type="application/ld+json">
+	{
+		"@context": "https://schema.org",
+		"@type": "JobPosting",
+		"title": "Softwarový specialista/tka pro výrobní automatizaci",
+		"description": "<p>Programování PLC, automatizace a vývoj softwarových řešení pro výrobní linky.</p><ul><li>Částečná práce z domova po domluvě</li><li>Kontakt: recruiting@btech-example.org</li></ul>",
+		"datePosted": "2026-12-04T09:46:27.762577+01:00",
+		"validThrough": "2027-01-03T23:59:59.999+01:00T23:59",
+		"employmentType": ["FULL_TIME", "EMPLOYEE"],
+		"hiringOrganization": { "name": "B:TECH, a.s." },
+		"jobLocation": {
+			"@type": "Place",
+			"address": { "streetAddress": "U Borové", "addressLocality": "Havlíčkův Brod" }
+		},
+		"baseSalary": {
+			"@type": "MonetaryAmount",
+			"currency": "CZK",
+			"value": { "@type": "QuantitativeValue", "minValue": 40000, "maxValue": 65000, "unitText": "MONTH" }
+		}
+	}
+	</script>
+	<script type="application/ld+json">
+	{
+		"@context": "https://schema.org",
+		"@type": "BreadcrumbList",
+		"itemListElement": [
+			{ "@type": "ListItem", "position": 1, "name": "Nabídky práce" },
+			{ "@type": "ListItem", "position": 2, "name": "Detail nabídky" }
+		]
+	}
+	</script>
+</head>
+<body>
+	<h1 class="typography-heading-large-semibold">Softwarový specialista/tka pro výrobní automatizaci</h1>
+	<div class="Flex _4bU4Uq_Salary">40\u00a0000 – 65\u00a0000 Kč/měsíc</div>
+	<div class="BasicInformationItem">
+		<div class="BasicInformationItem__label">Firma:</div>
+		<div class="BasicInformationItem__value">B:TECH, a.s. (zaměstnavatel)<a href="/firma/8xnnde/o-spolecnosti/">Zjistit více o\u00a0firmě</a></div>
+	</div>
+	<div class="BasicInformationItem">
+		<div class="BasicInformationItem__label">Místo pracoviště:</div>
+		<div class="BasicInformationItem__value">U Borové 69, Havlíčkův Brod<a href="#">Ukázat na\u00a0mapě</a>Cyrilská 508/7, Brno - Trnitá<a href="#">Ukázat na\u00a0mapě</a></div>
+	</div>
+	<div class="BasicInformationItem">
+		<div class="BasicInformationItem__label">Pracovní poměr:</div>
+		<div class="BasicInformationItem__value">práce na\u00a0plný úvazek</div>
+	</div>
+	<div class="BasicInformationItem">
+		<div class="BasicInformationItem__label">Smluvní vztah:</div>
+		<div class="BasicInformationItem__value">pracovní smlouva</div>
+	</div>
+	<div class="BasicInformationItem">
+		<div class="BasicInformationItem__label">Vzdělání:</div>
+		<div class="BasicInformationItem__value">středoškolské nebo odborné vyučení s\u00a0maturitou</div>
+	</div>
+	<div class="BasicInformationItem">
+		<div class="BasicInformationItem__label">Jazyky:</div>
+		<div class="BasicInformationItem__value">čeština (výborná), angličtina (středně pokročilá)</div>
+	</div>
+	<div class="BasicInformationItem">
+		<div class="BasicInformationItem__label">Zařazení:</div>
+		<div class="BasicInformationItem__value">programátor, sw architekt, is/it: vývoj aplikací a\u00a0systémů, výroba a\u00a0průmysl</div>
+	</div>
+	<div class="x4jkqW_RichContent"><p>Detailní popis pozice.</p></div>
+	<div data-testid="benefit-item-1">Notebook</div>
+	<div data-testid="benefit-item-2">Dovolená 5 týdnů</div>
+	<a data-testid="reply-button" href="/odpovedni-formular/9c76c9cc-c586-4604-bb4f-63dc3f4e50ef/?rps=2233">Odpovědět</a>
+</body>
+</html>`,
+
+		'https://beta.jobs.cz/en/company-profile/8xnnde-b-tech-a-s/job/9c76c9cc-c586-4604-bb4f-63dc3f4e50ef/': `<!doctype html>
+<html lang="en">
+<head>
+	<link rel="canonical" href="https://beta.jobs.cz/en/company-profile/8xnnde-b-tech-a-s/job/9c76c9cc-c586-4604-bb4f-63dc3f4e50ef/" />
+</head>
+<body>
+	<h1 class="typography-heading-large-semibold">Industrial Automation Software Specialist</h1>
+	<div class="Flex _4bU4Uq_Salary">40,000 – 65,000 CZK/month</div>
+	<div class="BasicInformationItem">
+		<div class="BasicInformationItem__label">Company:</div>
+		<div class="BasicInformationItem__value">B:TECH, a.s. (employer)<a href="/en/company-profile/8xnnde/about-us/">Learn more about the company</a></div>
+	</div>
+	<div class="BasicInformationItem">
+		<div class="BasicInformationItem__label">Work location:</div>
+		<div class="BasicInformationItem__value">U Borové 69, Havlíčkův Brod<a href="#">Show on map</a>Cyrilská 508/7, Brno - Trnitá<a href="#">Show on map</a></div>
+	</div>
+	<div class="BasicInformationItem">
+		<div class="BasicInformationItem__label">Employment relationship:</div>
+		<div class="BasicInformationItem__value">full-time job</div>
+	</div>
+	<div class="BasicInformationItem">
+		<div class="BasicInformationItem__label">Contractual relationship:</div>
+		<div class="BasicInformationItem__value">employment contract</div>
+	</div>
+	<div class="BasicInformationItem">
+		<div class="BasicInformationItem__label">Education:</div>
+		<div class="BasicInformationItem__value">secondary or vocational education with a school-leaving examination</div>
+	</div>
+	<div class="BasicInformationItem">
+		<div class="BasicInformationItem__label">Languages:</div>
+		<div class="BasicInformationItem__value">czech (proficient), english (upper-intermediate)</div>
+	</div>
+	<div class="BasicInformationItem">
+		<div class="BasicInformationItem__label">Industry:</div>
+		<div class="BasicInformationItem__value">programmer, sw architect, is/it: application and system development, manufacturing and industry</div>
+	</div>
+	<div class="x4jkqW_RichContent"><p>Develop PLC and industrial automation software across Czech manufacturing sites. Hybrid home office available.</p></div>
+	<div data-testid="benefit-item-1">Laptop</div>
+	<div data-testid="benefit-item-2">5 weeks vacation</div>
+	<a data-testid="reply-button" href="/en/application-form/9c76c9cc-c586-4604-bb4f-63dc3f4e50ef/?rps=2233">Apply</a>
+</body>
+</html>`,
+
+		'https://beta.jobs.cz/nabidka/31981291-2ae7-4a9c-8799-4bad43e05044/': `<!doctype html>
+<html lang="cs">
+<head>
+	<link rel="canonical" href="https://beta.jobs.cz/nabidka/31981291-2ae7-4a9c-8799-4bad43e05044/" />
+</head>
+<body>
+	<h1 class="typography-heading-large-semibold">Mistr strojírenské precizní výroby</h1>
+	<div class="Flex _4bU4Uq_Salary _4bU4Uq_Salary--disabled">Plat neuveden</div>
+	<div class="BasicInformationItem">
+		<div class="BasicInformationItem__label">Firma:</div>
+		<div class="BasicInformationItem__value">People Consulting s.r.o. (personální agentura)</div>
+	</div>
+	<div class="BasicInformationItem">
+		<div class="BasicInformationItem__label">Místo pracoviště:</div>
+		<div class="BasicInformationItem__value">Brno</div>
+	</div>
+	<div class="BasicInformationItem">
+		<div class="BasicInformationItem__label">Pracovní poměr:</div>
+		<div class="BasicInformationItem__value">práce na\u00a0plný úvazek</div>
+	</div>
+	<div class="BasicInformationItem">
+		<div class="BasicInformationItem__label">Smluvní vztah:</div>
+		<div class="BasicInformationItem__value">pracovní smlouva</div>
+	</div>
+	<div class="x4jkqW_RichContent"><p>Vedení týmu precizní strojírenské výroby v Brně bez uvedené mzdy.</p></div>
+	<div data-testid="benefit-item-1">13. plat</div>
+	<a data-testid="reply-button" href="/odpovedni-formular/31981291-2ae7-4a9c-8799-4bad43e05044/?rps=2233">Odpovědět</a>
+</body>
+</html>`,
+	};
+
+	return {
+		searchPages: {
+			cs: [csSearchPage1],
+			en: [enSearchPage1],
+		},
+		detailPages,
+		externalAtsPages: {},
+	};
+}
