@@ -2,6 +2,7 @@ import { Effect } from 'effect';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { resolveActorRuntimeInput } from './apifyAdapter.ts';
 import { fetchCapybaraJobAd } from './capybara.ts';
+import { buildNavigationHeaders, inspectAndValidateEffectiveUrl } from './orchestrator.ts';
 
 function resolveFetchUrl(input: Parameters<typeof fetch>[0]): string {
 	return typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -9,6 +10,7 @@ function resolveFetchUrl(input: Parameters<typeof fetch>[0]): string {
 import {
 	assertSafeTargetUrl,
 	buildSearchUrls,
+	classifyJobsCzUrl,
 	composeNormalizedJobRecord,
 	computeBackoffMs,
 	detectCapybaraMicrosite,
@@ -33,6 +35,7 @@ import {
 	recordsToCsv,
 	resolveLanguagePlan,
 	runJobsCzScrape,
+	stripTrackingParams,
 } from './index.ts';
 
 describe('Jobs.cz Deep-Module Scraper (Effect v4)', () => {
@@ -1028,5 +1031,186 @@ describe('Jobs.cz Deep-Module Scraper (Effect v4)', () => {
 		);
 		expect(extracted.cards[2].location).toBe('Brno');
 		expect(extracted.cards[2].tags).toContain('Hybrid');
+	});
+
+	it('classifies beta.jobs.cz detail/search URLs and preserves beta query parameters', () => {
+		const csSearch = classifyJobsCzUrl(
+			'https://beta.jobs.cz/prace/brno/?keywords[]=TypeScript&workAreaIds[]=20&professionIds[]=123',
+		);
+		expect(csSearch.kind).toBe('search');
+		expect(csSearch.languageMutation).toBe('cs');
+		expect(csSearch.jobId).toBeNull();
+		expect(csSearch.isBetaHost).toBe(true);
+		expect(csSearch.searchParams).toEqual({
+			keywords: ['TypeScript'],
+			workAreaIds: ['20'],
+			professionIds: ['123'],
+		});
+
+		const enSearch = classifyJobsCzUrl('https://beta.jobs.cz/en/jobs/brno/?keywords[]=Developer');
+		expect(enSearch.kind).toBe('search');
+		expect(enSearch.languageMutation).toBe('en');
+		expect(enSearch.isBetaHost).toBe(true);
+		expect(enSearch.searchParams?.keywords).toEqual(['Developer']);
+
+		const csDetail = classifyJobsCzUrl(
+			'https://beta.jobs.cz/nabidka/31981291-2ae7-4a9c-8799-4bad43e05044/?rps=2233',
+		);
+		expect(csDetail).toMatchObject({
+			kind: 'detail',
+			languageMutation: 'cs',
+			jobId: '31981291-2ae7-4a9c-8799-4bad43e05044',
+			isBetaHost: true,
+		});
+
+		const csCompanyDetail = classifyJobsCzUrl(
+			'https://beta.jobs.cz/firma/people-consulting/nabidka/31981291-2ae7-4a9c-8799-4bad43e05044/',
+		);
+		expect(csCompanyDetail).toMatchObject({
+			kind: 'detail',
+			languageMutation: 'cs',
+			jobId: '31981291-2ae7-4a9c-8799-4bad43e05044',
+		});
+
+		const enWorkDetail = classifyJobsCzUrl(
+			'https://beta.jobs.cz/en/work/31981291-2ae7-4a9c-8799-4bad43e05044/?rps=2233',
+		);
+		expect(enWorkDetail).toMatchObject({
+			kind: 'detail',
+			languageMutation: 'en',
+			jobId: '31981291-2ae7-4a9c-8799-4bad43e05044',
+			isBetaHost: true,
+		});
+
+		const enCompanyDetail = classifyJobsCzUrl(
+			'https://beta.jobs.cz/en/company-profile/acme/job/31981291-2ae7-4a9c-8799-4bad43e05044/',
+		);
+		expect(enCompanyDetail).toMatchObject({
+			kind: 'detail',
+			languageMutation: 'en',
+			jobId: '31981291-2ae7-4a9c-8799-4bad43e05044',
+			isBetaHost: true,
+		});
+
+		const capybaraBetaDetail = classifyJobsCzUrl(
+			'https://thermofisher.jobs.cz/pd/2001525491?originJobAdUuid=31981291-2ae7-4a9c-8799-4bad43e05044&rps=2233',
+		);
+		expect(capybaraBetaDetail).toMatchObject({
+			kind: 'detail',
+			languageMutation: 'cs',
+			jobId: '2001525491',
+			isBetaHost: false,
+		});
+
+		const stripped = stripTrackingParams(
+			'https://beta.jobs.cz/prace/brno/?keywords[]=TypeScript&workAreaIds[]=20&professionIds[]=123&rps=2233&utm_source=test',
+		);
+		expect(stripped).toContain('keywords%5B%5D=TypeScript');
+		expect(stripped).toContain('workAreaIds%5B%5D=20');
+		expect(stripped).toContain('professionIds%5B%5D=123');
+		expect(stripped).not.toContain('rps=');
+		expect(stripped).not.toContain('utm_source=');
+	});
+
+	it('does not discard explicit startUrls or fall back to unfiltered /en/jobs/ on languageOverride', () => {
+		const csStartOnly = parseActorInput({
+			startUrls: ['https://www.jobs.cz/prace/brno/?q[]=nonexistent'],
+			fallbackToAlternateLanguage: true,
+		});
+		const csPlan = resolveLanguagePlan(csStartOnly);
+		expect(csPlan.primary).toBe('cs');
+		expect(csPlan.allowFallback).toBe(false);
+		expect(buildSearchUrls(csStartOnly).map((t) => t.url)).toEqual([
+			'https://www.jobs.cz/prace/brno/?q[]=nonexistent',
+		]);
+		expect(buildSearchUrls(csStartOnly, 'cs')).toEqual([]);
+		expect(buildSearchUrls(csStartOnly, 'en')).toEqual([]);
+
+		const enBetaStartOnly = parseActorInput({
+			startUrls: ['https://beta.jobs.cz/en/jobs/brno/?keywords[]=TypeScript'],
+		});
+		const enPlan = resolveLanguagePlan(enBetaStartOnly);
+		expect(enPlan.primary).toBe('en');
+		expect(enPlan.allowFallback).toBe(false);
+		expect(buildSearchUrls(enBetaStartOnly)).toEqual([
+			{
+				url: 'https://beta.jobs.cz/en/jobs/brno/?keywords[]=TypeScript',
+				kind: 'search',
+				languageMutation: 'en',
+				query: 'TypeScript',
+			},
+		]);
+		expect(buildSearchUrls(enBetaStartOnly, 'cs')).toEqual([]);
+
+		const externalOnly = parseActorInput({
+			startUrls: ['https://evil.example.org/jobs'],
+		});
+		expect(buildSearchUrls(externalOnly)).toEqual([]);
+		expect(buildSearchUrls(externalOnly, 'en')).toEqual([]);
+
+		const mixedWithFilters = parseActorInput({
+			startUrls: ['https://www.jobs.cz/prace/brno/'],
+			searchQueries: ['TypeScript'],
+			languageMutation: 'cs',
+			fallbackToAlternateLanguage: true,
+		});
+		expect(resolveLanguagePlan(mixedWithFilters).allowFallback).toBe(true);
+		const altFiltered = buildSearchUrls(mixedWithFilters, 'en');
+		expect(altFiltered).toHaveLength(1);
+		expect(altFiltered[0].url).toContain('q%5B%5D=TypeScript');
+	});
+
+	it('configures classic beta_bucket cookie in preNavigationHooks headers and records cross-subdomain redirect warnings without weakening SSRF checks', async () => {
+		const wwwCsHeaders = buildNavigationHeaders('https://www.jobs.cz/prace/brno/');
+		expect(wwwCsHeaders['accept-language']).toBe('cs-CZ,cs;q=0.9,en;q=0.6');
+		expect(wwwCsHeaders.cookie).toBe('beta_bucket=5%3AB');
+
+		const wwwEnMergedHeaders = buildNavigationHeaders('https://www.jobs.cz/en/', {
+			Cookie: 'session=abc',
+			'x-trace': '1',
+		});
+		expect(wwwEnMergedHeaders['accept-language']).toBe('en-US,en;q=0.9,cs;q=0.5');
+		expect(wwwEnMergedHeaders.cookie).toBe('session=abc; beta_bucket=5%3AB');
+		expect(wwwEnMergedHeaders.Cookie).toBeUndefined();
+		expect(wwwEnMergedHeaders['x-trace']).toBe('1');
+
+		const betaHeaders = buildNavigationHeaders('https://beta.jobs.cz/prace/brno/');
+		expect(betaHeaders['accept-language']).toBe('cs-CZ,cs;q=0.9,en;q=0.6');
+		expect(betaHeaders.cookie).toBeUndefined();
+
+		const micrositeHeaders = buildNavigationHeaders(
+			'https://thermofisher.jobs.cz/vacancy-detail?r=detail&id=2001525491',
+		);
+		expect(micrositeHeaders['accept-language']).toBe('en-US,en;q=0.9,cs;q=0.5');
+		expect(micrositeHeaders.cookie).toBeUndefined();
+
+		const counters = { securityBlockedUrls: 0, warnings: [] as string[] };
+		const sameHostOk = await inspectAndValidateEffectiveUrl(
+			'https://www.jobs.cz/en/search/',
+			'https://www.jobs.cz/en/',
+			counters,
+		);
+		expect(sameHostOk).toBe(true);
+		expect(counters.warnings).toEqual([]);
+
+		const betaRedirectOk = await inspectAndValidateEffectiveUrl(
+			'https://www.jobs.cz/prace/brno/',
+			'https://beta.jobs.cz/prace/brno/',
+			counters,
+		);
+		expect(betaRedirectOk).toBe(true);
+		expect(counters.securityBlockedUrls).toBe(0);
+		expect(counters.warnings).toHaveLength(1);
+		expect(counters.warnings[0]).toContain('Cross-subdomain redirect detected');
+		expect(counters.warnings[0]).toContain('www.jobs.cz -> beta.jobs.cz');
+
+		const unsafeRedirectOk = await inspectAndValidateEffectiveUrl(
+			'https://www.jobs.cz/rpd/2001549597/',
+			'https://evil.example.org/phish',
+			counters,
+		);
+		expect(unsafeRedirectOk).toBe(false);
+		expect(counters.securityBlockedUrls).toBe(1);
+		expect(counters.warnings[1]).toContain('Blocked redirected URL');
 	});
 });

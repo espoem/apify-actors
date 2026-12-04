@@ -54,6 +54,112 @@ import {
 	resolveLanguagePlan,
 } from './urlCompiler.ts';
 
+const CLASSIC_BETA_BUCKET_COOKIE = 'beta_bucket=5%3AB';
+const CLASSIC_JOBSCZ_HOSTS = new Set(['www.jobs.cz', 'jobs.cz']);
+
+function getHeaderCaseInsensitive(
+	headers: Record<string, string | undefined> | undefined,
+	name: string,
+): string | undefined {
+	if (!headers) return undefined;
+	const target = name.toLowerCase();
+	for (const [key, value] of Object.entries(headers)) {
+		if (key.toLowerCase() === target && typeof value === 'string') {
+			return value;
+		}
+	}
+	return undefined;
+}
+
+function omitHeaderCaseInsensitive(
+	headers: Record<string, string | undefined> | undefined,
+	namesToOmit: ReadonlySet<string>,
+): Record<string, string> {
+	const result: Record<string, string> = {};
+	if (!headers) return result;
+	for (const [key, value] of Object.entries(headers)) {
+		if (typeof value === 'string' && !namesToOmit.has(key.toLowerCase())) {
+			result[key] = value;
+		}
+	}
+	return result;
+}
+
+/**
+ * Builds request headers for Jobs.cz navigation.
+ * Keeps `www.jobs.cz` on the classic SSR bucket (`beta_bucket=5%3AB`) so random A/B bucketing
+ * does not redirect classic scrapes onto `beta.jobs.cz`, while leaving explicit `beta.jobs.cz`
+ * and branded microsite hosts untouched.
+ */
+export function buildNavigationHeaders(
+	requestUrl: string,
+	existingHeaders?: Record<string, string | undefined>,
+): Record<string, string> {
+	const hostname = new URL(requestUrl).hostname.toLowerCase();
+	const acceptLanguage =
+		classifyJobsCzUrl(requestUrl).languageMutation === 'en'
+			? 'en-US,en;q=0.9,cs;q=0.5'
+			: 'cs-CZ,cs;q=0.9,en;q=0.6';
+
+	const existingCookie = getHeaderCaseInsensitive(existingHeaders, 'cookie');
+	const nextHeaders = omitHeaderCaseInsensitive(
+		existingHeaders,
+		new Set(['accept-language', 'cookie']),
+	);
+	nextHeaders['accept-language'] = acceptLanguage;
+
+	if (CLASSIC_JOBSCZ_HOSTS.has(hostname)) {
+		if (!existingCookie || existingCookie.trim().length === 0) {
+			nextHeaders.cookie = CLASSIC_BETA_BUCKET_COOKIE;
+		} else if (!/(?:^|;\s*)beta_bucket=/.test(existingCookie)) {
+			nextHeaders.cookie = `${existingCookie.replace(/;\s*$/, '')}; ${CLASSIC_BETA_BUCKET_COOKIE}`;
+		} else {
+			nextHeaders.cookie = existingCookie;
+		}
+	} else if (existingCookie) {
+		nextHeaders.cookie = existingCookie;
+	}
+
+	return nextHeaders;
+}
+
+/**
+ * Validates any redirected effective URL against SSRF/host policy and records a warning
+ * when navigation crosses subdomains (for example `www.jobs.cz` -> `beta.jobs.cz`).
+ */
+export async function inspectAndValidateEffectiveUrl(
+	requestedUrl: string,
+	effectiveUrl: string,
+	counters: { securityBlockedUrls: number; warnings: string[] },
+): Promise<boolean> {
+	if (effectiveUrl !== requestedUrl) {
+		const redirectCheck = await Effect.runPromise(
+			Effect.result(assertSafeTargetUrlEffect(effectiveUrl, { allowExternalHosts: false })),
+		);
+		if (redirectCheck._tag === 'Failure') {
+			counters.securityBlockedUrls += 1;
+			counters.warnings.push(
+				`Blocked redirected URL (${requestedUrl} -> ${effectiveUrl}): ${redirectCheck.failure.reason}`,
+			);
+			return false;
+		}
+	}
+
+	try {
+		const requestedHost = new URL(requestedUrl).hostname.toLowerCase();
+		const effectiveHost = new URL(effectiveUrl).hostname.toLowerCase();
+		if (effectiveHost !== requestedHost) {
+			counters.warnings.push(
+				`Cross-subdomain redirect detected (${requestedHost} -> ${effectiveHost}): ${requestedUrl} -> ${effectiveUrl}`,
+			);
+		}
+	} catch {
+		// Unparseable URL is already rejected by assertSafeTargetUrlEffect above.
+	}
+
+	return true;
+}
+
 export interface ScrapeProgressSnapshot {
 	readonly phase: string;
 	readonly pagesCrawled: number;
@@ -310,8 +416,11 @@ function runFixturePipelineEffect(
 				yield* meter.isLimitReached(),
 			)
 		) {
-			counters.fallbackLanguageTriggered = true;
-			yield* processLanguage(plan.alternate);
+			const alternateTargets = buildSearchUrls(input, plan.alternate);
+			if (alternateTargets.length > 0) {
+				counters.fallbackLanguageTriggered = true;
+				yield* processLanguage(plan.alternate);
+			}
 		}
 
 		return records;
@@ -446,13 +555,7 @@ function runLiveCrawlerEffect(
 					async ({ request }) => {
 						const host = new URL(request.url).hostname;
 						await Effect.runPromise(limiter.acquireSlot(host));
-						request.headers = {
-							...request.headers,
-							'accept-language':
-								classifyJobsCzUrl(request.url).languageMutation === 'en'
-									? 'en-US,en;q=0.9,cs;q=0.5'
-									: 'cs-CZ,cs;q=0.9,en;q=0.6',
-						};
+						request.headers = buildNavigationHeaders(request.url, request.headers);
 					},
 				],
 				async requestHandler({ request, $, body, response }) {
@@ -483,6 +586,14 @@ function runLiveCrawlerEffect(
 							: String(body);
 					const userData = (request.userData ?? { kind: 'search' }) as CrawlRequestUserData;
 					const effectiveUrl = request.loadedUrl ?? request.url;
+					const isSafeEffectiveUrl = await inspectAndValidateEffectiveUrl(
+						request.url,
+						effectiveUrl,
+						counters,
+					);
+					if (!isSafeEffectiveUrl) {
+						return;
+					}
 					counters.pagesCrawled += 1;
 
 					if (userData.kind === 'search') {
@@ -529,7 +640,7 @@ function runLiveCrawlerEffect(
 						const nextUrl =
 							searchData.nextPageUrl ??
 							(searchData.cards.length >= 25
-								? buildNextPageUrl(request.url, currentPage + 1)
+								? buildNextPageUrl(effectiveUrl, currentPage + 1)
 								: null);
 						if (
 							nextUrl &&

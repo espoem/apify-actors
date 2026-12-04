@@ -22,10 +22,18 @@ export interface LanguageExecutionPlan {
 	readonly allowFallback: boolean;
 }
 
+export interface ClassifiedSearchParams {
+	readonly keywords: readonly string[];
+	readonly workAreaIds: readonly string[];
+	readonly professionIds: readonly string[];
+}
+
 export interface ClassifiedUrl {
 	readonly kind: 'search' | 'detail' | 'external';
 	readonly languageMutation: ResolvedLanguage;
 	readonly jobId: string | null;
+	readonly isBetaHost?: boolean;
+	readonly searchParams?: ClassifiedSearchParams;
 }
 
 const LOCATION_SLUGS_CS: Record<string, string> = {
@@ -72,15 +80,68 @@ export function slugifyCzechTerm(term: string): string {
 		.replace(/^-+|-+$/g, '');
 }
 
+function hasStructuredSearchFilters(input: JobsCzActorInput): boolean {
+	return (
+		input.searchQueries.length > 0 ||
+		input.locations.length > 0 ||
+		input.categories.length > 0 ||
+		input.employer.length > 0
+	);
+}
+
+function extractArrayQueryParam(
+	searchParams: URLSearchParams,
+	names: readonly string[],
+): readonly string[] {
+	const values: string[] = [];
+	for (const [key, value] of searchParams.entries()) {
+		const baseKey = key.replace(/\[\d*\]$/, '');
+		if (names.includes(baseKey)) {
+			const trimmed = value.trim();
+			if (trimmed) values.push(trimmed);
+		}
+	}
+	return values;
+}
+
 export function resolveLanguagePlan(input: JobsCzActorInput): LanguageExecutionPlan {
 	const hasScopedPath = input.locations.length > 0 || input.categories.length > 0;
+	const hasStructured = hasStructuredSearchFilters(input);
+	// Explicit startUrls without structured query/location/category/employer filters must not
+	// silently fall back to an unfiltered alternate-language search.
+	const allowFallback =
+		input.fallbackToAlternateLanguage && (input.startUrls.length === 0 || hasStructured);
+
+	if (input.languageMutation === 'cs') {
+		return {
+			primary: 'cs',
+			alternate: 'en',
+			allowFallback,
+		};
+	}
 
 	if (input.languageMutation === 'en') {
 		return {
 			primary: 'en',
 			alternate: 'cs',
 			// Scoped EN queries compile to /prace/<cs-slug>/?lang=en, which returns identical IDs to CS /prace/<cs-slug>/.
-			allowFallback: input.fallbackToAlternateLanguage && !hasScopedPath,
+			allowFallback: allowFallback && !hasScopedPath,
+		};
+	}
+
+	if (!hasStructured && input.startUrls.length > 0) {
+		const classifiedStarts = input.startUrls
+			.map((rawUrl) => classifyJobsCzUrl(rawUrl))
+			.filter((classified) => classified.kind !== 'external');
+		const primary: ResolvedLanguage =
+			classifiedStarts.length > 0 &&
+			classifiedStarts.every((classified) => classified.languageMutation === 'en')
+				? 'en'
+				: 'cs';
+		return {
+			primary,
+			alternate: primary === 'cs' ? 'en' : 'cs',
+			allowFallback,
 		};
 	}
 
@@ -89,7 +150,7 @@ export function resolveLanguagePlan(input: JobsCzActorInput): LanguageExecutionP
 	return {
 		primary: 'cs',
 		alternate: 'en',
-		allowFallback: input.fallbackToAlternateLanguage,
+		allowFallback,
 	};
 }
 
@@ -99,6 +160,8 @@ export function classifyJobsCzUrl(rawUrl: string): ClassifiedUrl {
 	}
 
 	const parsed = new URL(rawUrl);
+	const hostname = parsed.hostname.toLowerCase();
+	const isBetaHost = hostname === 'beta.jobs.cz';
 	const pathname = parsed.pathname.toLowerCase();
 	const langParam = parsed.searchParams.get('lang')?.toLowerCase();
 	const languageMutation: ResolvedLanguage =
@@ -115,6 +178,17 @@ export function classifyJobsCzUrl(rawUrl: string): ClassifiedUrl {
 			kind: 'detail',
 			languageMutation,
 			jobId: rpdMatch[1],
+			isBetaHost,
+		};
+	}
+
+	const pdMatch = /\/pd\/(\d+)/.exec(pathname);
+	if (pdMatch) {
+		return {
+			kind: 'detail',
+			languageMutation,
+			jobId: pdMatch[1],
+			isBetaHost,
 		};
 	}
 
@@ -124,6 +198,7 @@ export function classifyJobsCzUrl(rawUrl: string): ClassifiedUrl {
 			kind: 'detail',
 			languageMutation,
 			jobId: fpMatch[1],
+			isBetaHost,
 		};
 	}
 
@@ -133,6 +208,19 @@ export function classifyJobsCzUrl(rawUrl: string): ClassifiedUrl {
 			kind: 'detail',
 			languageMutation,
 			jobId: nabidkaMatch[1],
+			isBetaHost,
+		};
+	}
+
+	const betaEnDetailMatch = /\/en\/(?:work|company-profile\/[^/]+\/job)\/([0-9a-f-]{8,64})/i.exec(
+		pathname,
+	);
+	if (betaEnDetailMatch) {
+		return {
+			kind: 'detail',
+			languageMutation,
+			jobId: betaEnDetailMatch[1],
+			isBetaHost,
 		};
 	}
 
@@ -148,6 +236,7 @@ export function classifyJobsCzUrl(rawUrl: string): ClassifiedUrl {
 			kind: 'detail',
 			languageMutation,
 			jobId: queryId,
+			isBetaHost,
 		};
 	}
 
@@ -155,6 +244,12 @@ export function classifyJobsCzUrl(rawUrl: string): ClassifiedUrl {
 		kind: 'search',
 		languageMutation,
 		jobId: null,
+		isBetaHost,
+		searchParams: {
+			keywords: extractArrayQueryParam(parsed.searchParams, ['keywords', 'q']),
+			workAreaIds: extractArrayQueryParam(parsed.searchParams, ['workAreaIds']),
+			professionIds: extractArrayQueryParam(parsed.searchParams, ['professionIds']),
+		},
 	};
 }
 
@@ -291,27 +386,25 @@ export function buildSearchUrls(
 		results.push(target);
 	};
 
-	const hasStructuredFilters =
-		input.searchQueries.length > 0 ||
-		input.locations.length > 0 ||
-		input.categories.length > 0 ||
-		input.employer.length > 0;
+	const hasStructured = hasStructuredSearchFilters(input);
 
 	if (!languageOverride) {
 		for (const rawUrl of input.startUrls) {
 			const classified = classifyJobsCzUrl(rawUrl);
 			if (classified.kind !== 'external') {
+				const queryHint = classified.searchParams?.keywords.join(' ').trim();
 				pushUnique({
 					url: rawUrl,
 					kind: classified.kind,
 					languageMutation: classified.languageMutation,
+					...(queryHint ? { query: queryHint } : {}),
 				});
 			}
 		}
 	}
 
 	// Never synthesize a site-wide fallback URL when the user supplied explicit startUrls with no structured filters
-	if (!hasStructuredFilters && input.startUrls.length > 0) {
+	if (!hasStructured && input.startUrls.length > 0) {
 		return results;
 	}
 
@@ -322,7 +415,7 @@ export function buildSearchUrls(
 	const categories: readonly (string | undefined)[] =
 		input.categories.length > 0 ? input.categories : [undefined];
 
-	if (hasStructuredFilters || results.length === 0) {
+	if (hasStructured || (input.startUrls.length === 0 && results.length === 0)) {
 		for (const query of queries) {
 			for (const location of locations) {
 				for (const category of categories) {
