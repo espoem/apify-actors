@@ -74,7 +74,66 @@ describe('Práce za Rohem API client', () => {
 		const facet = await Effect.runPromise(
 			classifyPzrStartUrlEffect('https://www.pracezarohem.cz/nabidky/jihomoravsky-kraj/ridic'),
 		);
-		expect(facet.kind).toBe('search-page');
+		expect(facet).toMatchObject({
+			kind: 'search-page',
+			regionSlug: 'jihomoravsky-kraj',
+			query: 'ridic',
+			lat: null,
+			lon: null,
+			radiusKm: null,
+		});
+
+		const bareCoords = await Effect.runPromise(
+			classifyPzrStartUrlEffect('https://www.pracezarohem.cz/nabidky/@49.1951,16.6068'),
+		);
+		expect(bareCoords).toMatchObject({
+			kind: 'search-page',
+			regionSlug: null,
+			query: null,
+			lat: 49.1951,
+			lon: 16.6068,
+			radiusKm: null,
+		});
+
+		const encodedCoords = await Effect.runPromise(
+			classifyPzrStartUrlEffect(
+				'https://www.pracezarohem.cz/nabidky/%4049.1951%2C16.6068?radius=15&keywords=ridic',
+			),
+		);
+		expect(encodedCoords).toMatchObject({
+			kind: 'search-page',
+			regionSlug: null,
+			query: 'ridic',
+			lat: 49.1951,
+			lon: 16.6068,
+			radiusKm: 15,
+		});
+
+		const zoomCoords = await Effect.runPromise(
+			classifyPzrStartUrlEffect('https://www.pracezarohem.cz/nabidky/ridic/@49.1951,16.6068,12z'),
+		);
+		expect(zoomCoords).toMatchObject({
+			kind: 'search-page',
+			regionSlug: null,
+			query: 'ridic',
+			lat: 49.1951,
+			lon: 16.6068,
+			radiusKm: null,
+		});
+
+		const prettyUrlCoords = await Effect.runPromise(
+			classifyPzrStartUrlEffect(
+				'https://www.pracezarohem.cz/nabidky?prettyUrl=@49.1951,16.6068&radius=25',
+			),
+		);
+		expect(prettyUrlCoords).toMatchObject({
+			kind: 'search-page',
+			regionSlug: null,
+			query: null,
+			lat: 49.1951,
+			lon: 16.6068,
+			radiusKm: 25,
+		});
 
 		const blocked = await Effect.runPromiseExit(
 			classifyPzrStartUrlEffect('https://evil.example.com/dl/jd/PZR-390990'),

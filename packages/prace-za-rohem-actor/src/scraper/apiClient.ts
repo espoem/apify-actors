@@ -238,7 +238,10 @@ export function extractAutocompleteCoords(
 export function parseCoordinateLocation(
 	raw: string,
 ): { readonly lat: number; readonly lon: number } | null {
-	const match = /^@?\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(raw.trim());
+	const match =
+		/^@?\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s*,\s*\d+(?:\.\d+)?z)?\s*$/i.exec(
+			raw.trim(),
+		);
 	if (!match?.[1] || !match[2]) return null;
 	const lat = Number.parseFloat(match[1]);
 	const lon = Number.parseFloat(match[2]);
@@ -268,6 +271,9 @@ export type ClassifiedPzrStartUrl =
 			readonly url: string;
 			readonly regionSlug: string | null;
 			readonly query: string | null;
+			readonly lat: number | null;
+			readonly lon: number | null;
+			readonly radiusKm: number | null;
 	  };
 
 export type PzrFetchFn = (url: string, init: RequestInit) => Promise<Response>;
@@ -432,18 +438,64 @@ export function classifyPzrStartUrlEffect(
 		}
 
 		if (pathname === '/nabidky' || pathname.startsWith('/nabidky/')) {
-			const segments = pathname.split('/').filter(Boolean).slice(1);
-			const firstSegment = segments[0] ? decodeURIComponent(segments[0]) : null;
-			const matchedRegion = firstSegment ? resolveCzechRegion(firstSegment) : null;
-			const querySegment = matchedRegion
-				? segments.slice(1).join(' ').replace(/-/g, ' ').trim() || null
-				: segments.join(' ').replace(/-/g, ' ').trim() || null;
+			const rawSegments = pathname.split('/').filter(Boolean).slice(1);
+			const segments = rawSegments.map((seg) => {
+				try {
+					return decodeURIComponent(seg);
+				} catch {
+					return seg;
+				}
+			});
+
+			let pathCoords: { readonly lat: number; readonly lon: number } | null = null;
+			const nonCoordSegments: string[] = [];
+			for (const seg of segments) {
+				if (!pathCoords) {
+					const parsedSegCoords = parseCoordinateLocation(seg);
+					if (parsedSegCoords) {
+						pathCoords = parsedSegCoords;
+						continue;
+					}
+				}
+				nonCoordSegments.push(seg);
+			}
+
+			const firstNonCoordSegment = nonCoordSegments[0] ?? null;
+			const matchedRegion = firstNonCoordSegment ? resolveCzechRegion(firstNonCoordSegment) : null;
+			const remainingSegments = matchedRegion ? nonCoordSegments.slice(1) : nonCoordSegments;
+
+			const prettyUrlParam = parsed.searchParams.get('prettyUrl')?.trim() ?? '';
+			const queryCoords =
+				!pathCoords && prettyUrlParam ? parseCoordinateLocation(prettyUrlParam) : null;
+			const queryRegion =
+				!matchedRegion && !queryCoords && prettyUrlParam
+					? resolveCzechRegion(prettyUrlParam)
+					: null;
+
+			const coords = pathCoords ?? queryCoords ?? null;
+			const regionSlug = matchedRegion?.slug ?? queryRegion?.slug ?? null;
+
+			const rawRadius = parsed.searchParams.get('radius');
+			const parsedRadius = rawRadius !== null && rawRadius.trim() !== '' ? Number(rawRadius) : NaN;
+			const radiusKm =
+				Number.isFinite(parsedRadius) && parsedRadius > 0
+					? Math.max(1, Math.min(100, Math.floor(parsedRadius)))
+					: null;
+
+			const querySegment = remainingSegments.join(' ').replace(/-/g, ' ').trim() || null;
+			const query =
+				parsed.searchParams.get('keywords')?.trim() ||
+				parsed.searchParams.get('q')?.trim() ||
+				querySegment;
 
 			return {
 				kind: 'search-page',
 				url: parsed.toString(),
-				regionSlug: matchedRegion?.slug ?? null,
-				query: parsed.searchParams.get('keywords') ?? parsed.searchParams.get('q') ?? querySegment,
+				regionSlug,
+				query,
+				lat: coords?.lat ?? null,
+				lon: coords?.lon ?? null,
+				radiusKm,
 			};
 		}
 
