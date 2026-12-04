@@ -450,13 +450,16 @@ export function runPraceZaRohemScrapeEffect(
 				yield* runPaginatedSearch({}, classified.url, null, null);
 			} else {
 				const region = classified.regionSlug ? resolveCzechRegion(classified.regionSlug) : null;
+				const lat = classified.lat ?? region?.lat;
+				const lon = classified.lon ?? region?.lon;
+				const hasOrigin = (lat !== undefined && lon !== undefined) || region !== null;
 				yield* runPaginatedSearch(
 					{
 						query: classified.query ?? undefined,
 						region: region?.slug,
-						lat: region?.lat,
-						lon: region?.lon,
-						radiusKm: region ? input.radiusKm : undefined,
+						lat,
+						lon,
+						radiusKm: hasOrigin ? (classified.radiusKm ?? input.radiusKm) : undefined,
 						employmentTypes: input.employmentTypes,
 						educationLevel: input.educationLevel,
 						salaryMin: input.salaryMin,

@@ -612,4 +612,95 @@ describe('Práce za Rohem orchestrator & SDK barrel', () => {
 			false,
 		);
 	});
+
+	it('preserves @lat,lon coordinates and radius from startUrls without leaking coords into keywords', async () => {
+		const requestedUrls: string[] = [];
+		const transport = {
+			dnsLookup: publicDns,
+			fetchImpl: async (url: string) => {
+				requestedUrls.push(url);
+				return new Response(
+					JSON.stringify({
+						adverts: [
+							{
+								id: 'PZR-BRNO-1',
+								title: 'Operátor výroby',
+								company: 'Brno s.r.o.',
+								location: {
+									place: 'Brno-město',
+									coords: ['49.1951', '16.6068'],
+									distance: 0.4,
+									'distance-str': '0,4 km',
+								},
+							},
+						],
+						adverts_count: 1,
+						numFound: 1,
+					}),
+					{ status: 200 },
+				);
+			},
+		};
+
+		const bareResult = await runPraceZaRohemScrape(
+			parsePraceZaRohemInput({
+				startUrls: ['https://www.pracezarohem.cz/nabidky/@49.1951,16.6068'],
+				sortBy: 'distance',
+				includeDetails: false,
+				maxItems: 5,
+			}),
+			{
+				mode: 'live',
+				transport,
+				sleepImpl: async () => undefined,
+			},
+		);
+		expect(bareResult.records).toHaveLength(1);
+		expect(bareResult.telemetry.warnings.some((w) => w.includes('sortBy="distance"'))).toBe(false);
+		expect(requestedUrls.length).toBeGreaterThan(0);
+		const bareApiUrl = new URL(requestedUrls[0] ?? '');
+		expect(bareApiUrl.searchParams.get('prettyUrl')).toBe('@49.1951,16.6068');
+		expect(bareApiUrl.searchParams.get('radius')).toBe('20');
+		expect(bareApiUrl.searchParams.get('keywords')).toBeNull();
+
+		requestedUrls.length = 0;
+		await runPraceZaRohemScrape(
+			parsePraceZaRohemInput({
+				startUrls: [
+					'https://www.pracezarohem.cz/nabidky/@49.1951,16.6068?radius=15&keywords=skladnik',
+				],
+				includeDetails: false,
+				maxItems: 5,
+			}),
+			{
+				mode: 'live',
+				transport,
+				sleepImpl: async () => undefined,
+			},
+		);
+		expect(requestedUrls.length).toBeGreaterThan(0);
+		const keywordApiUrl = new URL(requestedUrls[0] ?? '');
+		expect(keywordApiUrl.searchParams.get('prettyUrl')).toBe('@49.1951,16.6068');
+		expect(keywordApiUrl.searchParams.get('radius')).toBe('15');
+		expect(keywordApiUrl.searchParams.get('keywords')).toBe('skladnik');
+
+		requestedUrls.length = 0;
+		await runPraceZaRohemScrape(
+			parsePraceZaRohemInput({
+				startUrls: ['https://www.pracezarohem.cz/nabidky?prettyUrl=@49.1951,16.6068&radius=30'],
+				includeDetails: false,
+				maxItems: 5,
+			}),
+			{
+				mode: 'live',
+				transport,
+				sleepImpl: async () => undefined,
+			},
+		);
+		expect(requestedUrls.length).toBeGreaterThan(0);
+		const prettyUrlApiUrl = new URL(requestedUrls[0] ?? '');
+		expect(prettyUrlApiUrl.searchParams.get('prettyUrl')).toBe('@49.1951,16.6068');
+		expect(prettyUrlApiUrl.searchParams.get('radius')).toBe('30');
+		expect(prettyUrlApiUrl.searchParams.get('keywords')).toBeNull();
+	});
 });
