@@ -1,0 +1,195 @@
+name: Release (GitHub Packages & Apify Store)
+
+on:
+  push:
+    tags:
+      - 'nrpzs-scraper-v*'
+      - 'ema-epar-scraper-v*'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Release target'
+        required: true
+        type: choice
+        options:
+          - github-packages-nrpzs-scraper
+          - github-packages-ema-epar-scraper
+          - apify-push-jobs-cz-actor
+          - apify-push-prace-za-rohem-actor
+          - apify-push-nrpzs-actor
+          - apify-push-ema-actor
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish-sdk:
+    name: Publish @espoem/*-scraper to GitHub Packages with Provenance & SBOM
+    if: >-
+      startsWith(github.ref, 'refs/tags/nrpzs-scraper-v') ||
+      startsWith(github.ref, 'refs/tags/ema-epar-scraper-v') ||
+      (github.event_name == 'workflow_dispatch' && startsWith(inputs.target, 'github-packages-'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Resolve package directory
+        id: pkg
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          TARGET_INPUT: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            case "$TARGET_INPUT" in
+              github-packages-nrpzs-scraper)
+                echo "dir=packages/nrpzs-scraper" >> "$GITHUB_OUTPUT"
+                echo "name=@espoem/nrpzs-scraper" >> "$GITHUB_OUTPUT"
+                ;;
+              github-packages-ema-epar-scraper)
+                echo "dir=packages/ema-epar-scraper" >> "$GITHUB_OUTPUT"
+                echo "name=@espoem/ema-epar-scraper" >> "$GITHUB_OUTPUT"
+                ;;
+              *)
+                echo "Unsupported target: $TARGET_INPUT" >&2
+                exit 1
+                ;;
+            esac
+          elif [[ "$REF_NAME" == nrpzs-scraper-v* ]]; then
+            echo "dir=packages/nrpzs-scraper" >> "$GITHUB_OUTPUT"
+            echo "name=@espoem/nrpzs-scraper" >> "$GITHUB_OUTPUT"
+          elif [[ "$REF_NAME" == ema-epar-scraper-v* ]]; then
+            echo "dir=packages/ema-epar-scraper" >> "$GITHUB_OUTPUT"
+            echo "name=@espoem/ema-epar-scraper" >> "$GITHUB_OUTPUT"
+          else
+            echo "Unsupported tag: $REF_NAME" >&2
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up mise toolchain
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: false
+
+      - name: Install dependencies
+        run: mise exec -- bun install --frozen-lockfile
+
+      - name: Run full verification gate
+        run: mise exec -- bun run check
+
+      - name: Pack SDK bundle and verify zero Apify/Crawlee/private imports
+        env:
+          PKG_DIR: ${{ steps.pkg.outputs.dir }}
+          PKG_NAME: ${{ steps.pkg.outputs.name }}
+        run: |
+          set -euo pipefail
+          mise exec -- bun --filter "$PKG_NAME" pack:sdk
+          if grep -rnE --include='*.mjs' --include='*.d.mts' "from ['\"](apify|crawlee|@crawlee/|@espoem/scraper-core)" "${PKG_DIR}/dist-sdk"; then
+            echo "Forbidden import found in ${PKG_DIR}/dist-sdk" >&2
+            exit 1
+          fi
+
+      - name: Pack npm tarball
+        env:
+          PKG_DIR: ${{ steps.pkg.outputs.dir }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/sdk-tarball"
+          mise exec -- npm pack "./${PKG_DIR}" --pack-destination "${RUNNER_TEMP}/sdk-tarball"
+
+      - name: Attest build provenance on packed tarball
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/sdk-tarball/*.tgz
+
+      - name: Publish tarball to GitHub Packages
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          npm config set //npm.pkg.github.com/:_authToken "${NODE_AUTH_TOKEN}"
+          npm config set @espoem:registry https://npm.pkg.github.com
+          mise exec -- npm publish "${RUNNER_TEMP}/sdk-tarball"/*.tgz --registry https://npm.pkg.github.com
+
+  apify-push:
+    name: Push Actor to Apify Platform (manual)
+    if: github.event_name == 'workflow_dispatch' && startsWith(inputs.target, 'apify-push-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: apify-store
+    permissions:
+      contents: read
+    steps:
+      - name: Resolve actor directory
+        id: actor
+        env:
+          TARGET_INPUT: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          case "$TARGET_INPUT" in
+            apify-push-jobs-cz-actor)
+              echo "dir=packages/jobs-cz-actor" >> "$GITHUB_OUTPUT"
+              echo "name=@espoem/jobs-cz-actor" >> "$GITHUB_OUTPUT"
+              ;;
+            apify-push-prace-za-rohem-actor)
+              echo "dir=packages/prace-za-rohem-actor" >> "$GITHUB_OUTPUT"
+              echo "name=@espoem/prace-za-rohem-actor" >> "$GITHUB_OUTPUT"
+              ;;
+            apify-push-nrpzs-actor)
+              echo "dir=packages/nrpzs-actor" >> "$GITHUB_OUTPUT"
+              echo "name=@espoem/nrpzs-actor" >> "$GITHUB_OUTPUT"
+              ;;
+            apify-push-ema-actor)
+              echo "dir=packages/ema-actor" >> "$GITHUB_OUTPUT"
+              echo "name=@espoem/ema-actor" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unsupported actor target: $TARGET_INPUT" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up mise toolchain
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          cache: false
+
+      - name: Install dependencies
+        run: mise exec -- bun install --frozen-lockfile
+
+      - name: Validate actor input schema and build bundle
+        env:
+          ACTOR_DIR: ${{ steps.actor.outputs.dir }}
+          ACTOR_NAME: ${{ steps.actor.outputs.name }}
+        run: |
+          set -euo pipefail
+          mise exec -- apify validate-schema "${ACTOR_DIR}/.actor/input_schema.json"
+          mise exec -- bun --filter "$ACTOR_NAME" build:actor
+
+      - name: Push actor build to Apify Platform
+        env:
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          ACTOR_DIR: ${{ steps.actor.outputs.dir }}
+        run: |
+          set -euo pipefail
+          cd "$ACTOR_DIR"
+          mise exec -- apify push
