@@ -1,0 +1,20 @@
+{
+	"actorSpecification": 1,
+	"name": "ema-epar-medicines-scraper",
+	"title": "EMA EPAR Human Medicines Scraper (EU)",
+	"description": "Extract normalized European Medicines Agency (EMA) EPAR medicine records (product number, active substance, ATC code, authorisation status, holder, therapeutic areas, and mandatory EMA legal notice) with residential proxy support and Pay-Per-Event metering.",
+	"version": "1.0",
+	"minMemoryMbytes": 256,
+	"maxMemoryMbytes": 1024,
+	"defaultMemoryMbytes": 512,
+	"environmentVariables": {
+		"APIFY_PROXY_USERNAME": "groups-RESIDENTIAL,country-CZ"
+	},
+	"dockerfile": "../Dockerfile",
+	"input": "./input_schema.json",
+	"output": "./output_schema.json",
+	"storages": {
+		"dataset": "./dataset_schema.json",
+		"keyValueStore": "./key_value_store_schema.json"
+	}
+}

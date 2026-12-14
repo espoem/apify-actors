@@ -1,0 +1,26 @@
+{
+	"actorOutputSchemaVersion": 1,
+	"title": "EMA EPAR Medicines Scraper Output",
+	"description": "Direct links to the normalized EMA EPAR medicine dataset and structured run telemetry.",
+	"type": "object",
+	"properties": {
+		"overview": {
+			"type": "string",
+			"title": "EMA Medicines Overview",
+			"description": "Tabular view of validated EMA EPAR medicine records.",
+			"template": "{{links.apiDefaultDatasetUrl}}/items?view=overview"
+		},
+		"allRecords": {
+			"type": "string",
+			"title": "All Medicine Records (Full JSON)",
+			"description": "Complete medicine.record.v1 JSON objects including therapeutic areas, ATC code, authorisation date, and EMA legal notice acknowledgement.",
+			"template": "{{links.apiDefaultDatasetUrl}}/items"
+		},
+		"runSummary": {
+			"type": "string",
+			"title": "Run Summary",
+			"description": "Structured crawl telemetry, rejection counts, warnings, and Pay-Per-Event charge ledger.",
+			"template": "{{links.apiDefaultKeyValueStoreUrl}}/records/RUN_SUMMARY"
+		}
+	}
+}

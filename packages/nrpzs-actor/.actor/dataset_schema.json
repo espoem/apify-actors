@@ -1,0 +1,48 @@
+{
+	"actorSpecification": 1,
+	"fields": {},
+	"views": {
+		"overview": {
+			"title": "NRPZS Places of Care",
+			"transformation": {
+				"fields": [
+					"ico",
+					"place_of_care_id",
+					"name",
+					"provider_type",
+					"specialties",
+					"address"
+				]
+			},
+			"display": {
+				"component": "table",
+				"properties": {
+					"ico": {
+						"label": "IČO",
+						"format": "text"
+					},
+					"place_of_care_id": {
+						"label": "Place of Care ID",
+						"format": "text"
+					},
+					"name": {
+						"label": "Facility Name",
+						"format": "text"
+					},
+					"provider_type": {
+						"label": "Provider Type",
+						"format": "text"
+					},
+					"specialties": {
+						"label": "Specialties",
+						"format": "array"
+					},
+					"address": {
+						"label": "Address",
+						"format": "object"
+					}
+				}
+			}
+		}
+	}
+}

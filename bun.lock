@@ -40,6 +40,34 @@
         "vite-plus": "^1.8.0",
       },
     },
+    "packages/ema-actor": {
+      "name": "@espoem/ema-actor",
+      "version": "1.0.0",
+      "dependencies": {
+        "@espoem/ema-epar-scraper": "workspace:*",
+        "apify": "4.0.0-rc.2",
+        "cheerio": "1.2.0",
+        "effect": "4.1.7",
+      },
+      "devDependencies": {
+        "@types/node": "^26.0.0",
+        "typescript": "^7.0.2",
+      },
+    },
+    "packages/ema-epar-scraper": {
+      "name": "@espoem/ema-epar-scraper",
+      "version": "1.0.0",
+      "dependencies": {
+        "cheerio": "1.2.0",
+        "effect": "4.1.7",
+      },
+      "devDependencies": {
+        "@espoem/scraper-core": "workspace:*",
+        "@types/node": "^26.0.0",
+        "typescript": "^7.0.2",
+        "vite-plus": "^1.8.0",
+      },
+    },
     "packages/jobs-cz-actor": {
       "name": "@espoem/jobs-cz-actor",
       "version": "1.0.0",
@@ -51,6 +79,34 @@
         "effect": "4.1.7",
       },
       "devDependencies": {
+        "@types/node": "^26.0.0",
+        "typescript": "^7.0.2",
+        "vite-plus": "^1.8.0",
+      },
+    },
+    "packages/nrpzs-actor": {
+      "name": "@espoem/nrpzs-actor",
+      "version": "1.0.0",
+      "dependencies": {
+        "@espoem/nrpzs-scraper": "workspace:*",
+        "apify": "4.0.0-rc.2",
+        "cheerio": "1.2.0",
+        "effect": "4.1.7",
+      },
+      "devDependencies": {
+        "@types/node": "^26.0.0",
+        "typescript": "^7.0.2",
+      },
+    },
+    "packages/nrpzs-scraper": {
+      "name": "@espoem/nrpzs-scraper",
+      "version": "1.0.0",
+      "dependencies": {
+        "cheerio": "1.2.0",
+        "effect": "4.1.7",
+      },
+      "devDependencies": {
+        "@espoem/scraper-core": "workspace:*",
         "@types/node": "^26.0.0",
         "typescript": "^7.0.2",
         "vite-plus": "^1.8.0",
@@ -189,9 +245,17 @@
 
     "@emnapi/wasi-threads": ["@emnapi/wasi-threads@1.2.3", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-ELEBe8PsLvvJ6QMr0zLt8ffvOHW/dc1m3CEzNMg7aJUv3bMaoDtw2TXyDAwkYBuroxxuHEwhRTLJSe5sya547g=="],
 
+    "@espoem/ema-actor": ["@espoem/ema-actor@workspace:packages/ema-actor"],
+
+    "@espoem/ema-epar-scraper": ["@espoem/ema-epar-scraper@workspace:packages/ema-epar-scraper"],
+
     "@espoem/jobs-cz-actor": ["@espoem/jobs-cz-actor@workspace:packages/jobs-cz-actor"],
 
     "@espoem/jobs-cz-workbench": ["@espoem/jobs-cz-workbench@workspace:apps/workbench"],
+
+    "@espoem/nrpzs-actor": ["@espoem/nrpzs-actor@workspace:packages/nrpzs-actor"],
+
+    "@espoem/nrpzs-scraper": ["@espoem/nrpzs-scraper@workspace:packages/nrpzs-scraper"],
 
     "@espoem/prace-za-rohem-actor": ["@espoem/prace-za-rohem-actor@workspace:packages/prace-za-rohem-actor"],
 

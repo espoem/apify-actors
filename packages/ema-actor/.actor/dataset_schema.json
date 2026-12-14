@@ -1,0 +1,48 @@
+{
+	"actorSpecification": 1,
+	"fields": {},
+	"views": {
+		"overview": {
+			"title": "EMA EPAR Medicines",
+			"transformation": {
+				"fields": [
+					"product_number",
+					"name",
+					"active_substance",
+					"authorisation_status",
+					"marketing_authorisation_holder",
+					"epar_url"
+				]
+			},
+			"display": {
+				"component": "table",
+				"properties": {
+					"product_number": {
+						"label": "Product Number",
+						"format": "text"
+					},
+					"name": {
+						"label": "Medicine Name",
+						"format": "text"
+					},
+					"active_substance": {
+						"label": "Active Substance",
+						"format": "text"
+					},
+					"authorisation_status": {
+						"label": "Status",
+						"format": "text"
+					},
+					"marketing_authorisation_holder": {
+						"label": "Authorisation Holder",
+						"format": "text"
+					},
+					"epar_url": {
+						"label": "EPAR Page",
+						"format": "link"
+					}
+				}
+			}
+		}
+	}
+}
