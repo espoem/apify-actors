@@ -145,5 +145,3 @@ export {
 	type ScrapeExecutionOptions,
 	type ScrapeProgressSnapshot,
 } from './orchestrator.ts';
-
-export { runApifyActor } from './apifyAdapter.ts';

@@ -162,5 +162,3 @@ export {
 	type PraceZaRohemProgressSnapshot,
 	type PraceZaRohemScrapeOptions,
 } from './orchestrator.ts';
-
-export { resolvePzrActorRuntimeInput, runPraceZaRohemActor } from './apifyAdapter.ts';

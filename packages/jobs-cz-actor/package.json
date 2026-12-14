@@ -21,8 +21,16 @@
         "import": "./dist-sdk/index.mjs",
         "default": "./dist-sdk/index.mjs"
       },
-      "./contracts": "./src/scraper/contracts.ts",
-      "./security": "./src/scraper/security.ts"
+      "./contracts": {
+        "types": "./dist-sdk/contracts.d.mts",
+        "import": "./dist-sdk/contracts.mjs",
+        "default": "./dist-sdk/contracts.mjs"
+      },
+      "./security": {
+        "types": "./dist-sdk/security.d.mts",
+        "import": "./dist-sdk/security.mjs",
+        "default": "./dist-sdk/security.mjs"
+      }
     }
   },
   "scripts": {

@@ -4,6 +4,7 @@ export default defineConfig({
 	pack: {
 		entry: {
 			index: 'src/scraper/index.ts',
+			contracts: 'src/scraper/contracts.ts',
 		},
 		outDir: 'dist-sdk',
 		format: ['esm'],

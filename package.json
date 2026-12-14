@@ -17,6 +17,7 @@
     "start:prace-za-rohem": "bun --filter @espoem/prace-za-rohem-actor start:actor",
     "build": "bun --filter @espoem/jobs-cz-workbench build",
     "pack:sdk": "bun --filter @espoem/jobs-cz-actor pack:sdk && bun --filter @espoem/prace-za-rohem-actor pack:sdk",
+    "verify:sdk": "bun run pack:sdk && bun scripts/verify-sdk-bundles.ts",
     "preview": "bun --filter @espoem/jobs-cz-workbench preview",
     "clean": "rm -rf packages/*/dist packages/*/dist-sdk packages/*/coverage packages/*/storage apps/*/dist apps/*/coverage coverage storage",
     "typecheck": "tsc --noEmit -p packages/scraper-core/tsconfig.json && tsc --noEmit -p packages/jobs-cz-actor/tsconfig.json && tsc --noEmit -p packages/prace-za-rohem-actor/tsconfig.json && tsc --noEmit -p apps/workbench/tsconfig.json",

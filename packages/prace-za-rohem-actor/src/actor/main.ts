@@ -1,3 +1,3 @@
-import { runPraceZaRohemActor } from '../scraper/index.ts';
+import { runPraceZaRohemActor } from '../scraper/apifyAdapter.ts';
 
 void runPraceZaRohemActor();
