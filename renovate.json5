@@ -1,0 +1,23 @@
+{
+	$schema: 'https://docs.renovatebot.com/renovate-schema.json',
+	extends: ['config:recommended', 'helpers:pinGitHubActionDigests'],
+	// Managers (bun, mise, github-actions, dockerfile) use their default file patterns.
+	// Newest majors ship as separate PRs; minors and patches are grouped weekly.
+	packageRules: [
+		{
+			matchUpdateTypes: ['minor', 'patch'],
+			groupName: 'dependencies (non-major)',
+			schedule: ['before 6am on monday'],
+		},
+		// Crawlee and the Apify SDK ship as a matched pair; upgrade them together in one PR.
+		{
+			matchPackageNames: ['apify', 'crawlee', '@crawlee/**'],
+			groupName: 'crawlee and apify',
+		},
+		// SolidJS core, web runtime, and primitives ship together.
+		{
+			matchPackageNames: ['solid-js', '@solidjs/**', '@solid-primitives/**'],
+			groupName: 'solidjs',
+		},
+	],
+}
