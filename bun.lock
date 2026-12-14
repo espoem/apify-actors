@@ -58,11 +58,11 @@
       "name": "@espoem/ema-epar-scraper",
       "version": "1.0.0",
       "dependencies": {
-        "@espoem/scraper-core": "workspace:*",
         "cheerio": "1.2.0",
         "effect": "4.1.7",
       },
       "devDependencies": {
+        "@espoem/scraper-core": "workspace:*",
         "@types/node": "^26.0.0",
         "typescript": "^7.0.2",
         "vite-plus": "^1.8.0",
@@ -102,11 +102,11 @@
       "name": "@espoem/nrpzs-scraper",
       "version": "1.0.0",
       "dependencies": {
-        "@espoem/scraper-core": "workspace:*",
         "cheerio": "1.2.0",
         "effect": "4.1.7",
       },
       "devDependencies": {
+        "@espoem/scraper-core": "workspace:*",
         "@types/node": "^26.0.0",
         "typescript": "^7.0.2",
         "vite-plus": "^1.8.0",
