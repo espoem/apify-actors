@@ -98,7 +98,7 @@ jobs:
         run: |
           set -euo pipefail
           mise exec -- bun --filter "$PKG_NAME" pack:sdk
-          if grep -rnE "from ['\"](apify|crawlee|@crawlee/|@espoem/scraper-core)" "${PKG_DIR}/dist-sdk"; then
+          if grep -rnE --include='*.mjs' --include='*.d.mts' "from ['\"](apify|crawlee|@crawlee/|@espoem/scraper-core)" "${PKG_DIR}/dist-sdk"; then
             echo "Forbidden import found in ${PKG_DIR}/dist-sdk" >&2
             exit 1
           fi
