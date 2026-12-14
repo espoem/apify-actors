@@ -1,0 +1,26 @@
+{
+  "name": "@espoem/nrpzs-actor",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "scripts": {
+    "start": "node src/actor/main.ts",
+    "start:actor": "node src/actor/main.ts",
+    "build:actor": "bun build src/actor/main.ts --target=node --outfile=dist-actor/main.mjs --external apify --external cheerio --external effect",
+    "apify:push": "bun run build:actor && apify push && rm -rf dist-actor",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@espoem/nrpzs-scraper": "workspace:*",
+    "apify": "4.0.0-rc.2",
+    "cheerio": "1.2.0",
+    "effect": "4.1.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "typescript": "^7.0.2"
+  }
+}

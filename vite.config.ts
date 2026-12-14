@@ -29,6 +29,8 @@ export default defineConfig({
 		ignorePatterns: [
 			'**/dist/**',
 			'**/dist-sdk/**',
+			'**/dist-actor/**',
+			'**/fixtures/**',
 			'**/coverage/**',
 			'**/node_modules/**',
 			'**/storage/**',
@@ -64,6 +66,8 @@ export default defineConfig({
 		ignorePatterns: [
 			'**/dist/**',
 			'**/dist-sdk/**',
+			'**/dist-actor/**',
+			'**/fixtures/**',
 			'**/coverage/**',
 			'**/node_modules/**',
 			'**/storage/**',
@@ -81,6 +85,8 @@ export default defineConfig({
 				'packages/scraper-core/src/**/*.ts',
 				'packages/jobs-cz-actor/src/scraper/**/*.ts',
 				'packages/prace-za-rohem-actor/src/scraper/**/*.ts',
+				'packages/nrpzs-scraper/src/**/*.ts',
+				'packages/ema-epar-scraper/src/**/*.ts',
 				'apps/workbench/src/workbench/{state,invariants}.ts',
 			],
 			exclude: ['**/*.test.ts', '**/specs/**'],

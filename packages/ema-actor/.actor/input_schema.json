@@ -1,0 +1,51 @@
+{
+	"title": "EMA EPAR Human Medicines Scraper Input",
+	"type": "object",
+	"schemaVersion": 1,
+	"properties": {
+		"eparUrls": {
+			"title": "EMA EPAR detail URLs",
+			"type": "array",
+			"description": "List of EMA EPAR human medicine URLs on https://www.ema.europa.eu/en/medicines/human/EPAR/...",
+			"editor": "stringList",
+			"maxItems": 100,
+			"prefill": ["https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic"]
+		},
+		"maxRecords": {
+			"title": "Maximum medicine records",
+			"type": "integer",
+			"description": "Stop after extracting this many validated medicine records. Defaults to 25 for low-cost trial runs.",
+			"default": 25,
+			"minimum": 1,
+			"maximum": 10000
+		},
+		"maxRequests": {
+			"title": "Maximum HTTP requests",
+			"type": "integer",
+			"description": "Hard cap on total HTTP requests made during a single run.",
+			"default": 100,
+			"minimum": 1,
+			"maximum": 10000
+		},
+		"minDelayMs": {
+			"title": "Minimum delay between requests (ms)",
+			"type": "integer",
+			"description": "Polite per-host pacing interval in milliseconds (recommended >= 6000 ms for www.ema.europa.eu).",
+			"default": 6000,
+			"minimum": 1000,
+			"maximum": 60000
+		},
+		"proxyConfiguration": {
+			"title": "Proxy configuration",
+			"type": "object",
+			"description": "Residential proxy configuration (recommended for www.ema.europa.eu).",
+			"editor": "proxy",
+			"default": {
+				"useApifyProxy": true,
+				"apifyProxyGroups": ["RESIDENTIAL"],
+				"apifyProxyCountry": "CZ"
+			}
+		}
+	},
+	"required": ["eparUrls"]
+}

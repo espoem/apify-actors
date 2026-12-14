@@ -1,0 +1,26 @@
+{
+	"actorOutputSchemaVersion": 1,
+	"title": "NRPZS Providers Scraper Output",
+	"description": "Direct links to the normalized NRPZS places-of-care dataset and structured run telemetry.",
+	"type": "object",
+	"properties": {
+		"overview": {
+			"type": "string",
+			"title": "NRPZS Places of Care Overview",
+			"description": "Tabular view of validated NRPZS healthcare provider records.",
+			"template": "{{links.apiDefaultDatasetUrl}}/items?view=overview"
+		},
+		"allRecords": {
+			"type": "string",
+			"title": "All Provider Records (Full JSON)",
+			"description": "Complete provider.record.v1 JSON objects including address, specialties, care forms, geo coordinates, and opt-in contacts.",
+			"template": "{{links.apiDefaultDatasetUrl}}/items"
+		},
+		"runSummary": {
+			"type": "string",
+			"title": "Run Summary",
+			"description": "Structured crawl telemetry, rejection counts, warnings, and Pay-Per-Event charge ledger.",
+			"template": "{{links.apiDefaultKeyValueStoreUrl}}/records/RUN_SUMMARY"
+		}
+	}
+}
