@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vite-plus/test';
 import { EMA_ACKNOWLEDGEMENT, extractMedicineFromHtml, validateMedicineRecord } from './extract.ts';
-import { EMA_PPE_EVENTS, scrapeEma } from './index.ts';
+import { EMA_MAX_RESPONSE_BYTES, EMA_PPE_EVENTS, redactCredentials, scrapeEma } from './index.ts';
 
 const FIXTURES_DIR = resolve(import.meta.dirname, '../fixtures');
 
@@ -122,7 +122,8 @@ describe('@espoem/ema-epar-scraper (offline fixtures + SSRF + PPE)', () => {
 			},
 		);
 
-		expect(result.records).toHaveLength(2);
+		expect(result.records).toHaveLength(0);
+		expect(result.telemetry.recordsExtracted).toBe(2);
 		expect(sinkProducts).toHaveLength(2);
 		expect(charged).toEqual([
 			EMA_PPE_EVENTS.actorStart,
@@ -130,5 +131,57 @@ describe('@espoem/ema-epar-scraper (offline fixtures + SSRF + PPE)', () => {
 			EMA_PPE_EVENTS.medicineRecord,
 		]);
 		expect(result.telemetry.recordsRejected).toBe(0);
+	});
+
+	it('blocks IPv6 SSRF, unsafe 3xx redirects, prototype pollution, oversized bodies, and redacts credentials', async () => {
+		const polluted = JSON.parse('{"__proto__":{"polluted":true}}') as unknown;
+		const protoResult = validateMedicineRecord(polluted);
+		expect(protoResult.valid).toBe(false);
+		if (!protoResult.valid) {
+			expect(protoResult.issues[0]?.rule).toBe('prototype-pollution');
+		}
+
+		expect(redactCredentials('Proxy error https://groups-RESIDENTIAL:tok123@proxy.apify.com')).toBe(
+			'Proxy error https://[REDACTED]@proxy.apify.com',
+		);
+
+		await expect(
+			scrapeEma(
+				{ eparUrls: ['https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic'] },
+				{
+					transport: { get: async () => ({ status: 200, body: '' }) },
+					dnsLookup: async () => [{ address: '::1', family: 6 }],
+				},
+			),
+		).rejects.toThrow();
+
+		await expect(
+			scrapeEma(
+				{ eparUrls: ['https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic'], minDelayMs: 0 },
+				{
+					dnsLookup: async () => [{ address: '104.18.20.30', family: 4 }],
+					rateLimiter: { acquire: async () => {} },
+					transport: {
+						get: async () => ({
+							status: 301,
+							body: '',
+							headers: { location: 'http://169.254.169.254/latest/meta-data/' },
+						}),
+					},
+				},
+			),
+		).rejects.toThrow();
+
+		const res = await scrapeEma(
+			{ eparUrls: ['https://www.ema.europa.eu/en/medicines/human/EPAR/ozempic'], minDelayMs: 0 },
+			{
+				dnsLookup: async () => [{ address: '104.18.20.30', family: 4 }],
+				rateLimiter: { acquire: async () => {} },
+				transport: {
+					get: async () => ({ status: 200, body: 'a'.repeat(EMA_MAX_RESPONSE_BYTES + 1) }),
+				},
+			},
+		);
+		expect(res.telemetry.warnings.some((w) => w.includes('exceeded'))).toBe(true);
 	});
 });

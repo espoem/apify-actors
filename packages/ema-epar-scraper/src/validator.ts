@@ -74,9 +74,23 @@ function isValidHttpUrl(value: unknown): value is string {
 	return parsed.protocol === 'http:' || parsed.protocol === 'https:';
 }
 
+const FORBIDDEN_KEYS = ['__proto__', 'constructor', 'prototype'] as const;
+
+function hasForbiddenKeys(obj: object): boolean {
+	for (const key of FORBIDDEN_KEYS) {
+		if (Object.hasOwn(obj, key)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 export function validateMedicineRecord(candidate: unknown): RecordValidation {
 	if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
 		return { valid: false, issues: [{ path: '/', rule: 'type' }] };
+	}
+	if (hasForbiddenKeys(candidate)) {
+		return { valid: false, issues: [{ path: '/', rule: 'prototype-pollution' }] };
 	}
 
 	const issues: RecordIssue[] = [];

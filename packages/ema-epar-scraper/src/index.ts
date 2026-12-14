@@ -15,15 +15,23 @@ export {
 
 export {
 	EMA_ALLOWED_HOSTS,
+	EMA_MAX_REDIRECTS,
 	EMA_MAX_RESPONSE_BYTES,
 	EMA_PPE_EVENTS,
 	noopChargeCallback,
+	redactCredentials,
 	scrapeEma,
 	scrapeEmaEffect,
+	type ChargeAttemptResult,
+	type DnsLookupFn,
 	type EmaScrapeDeps,
 	type EmaScrapeInput,
 	type EmaScrapeResult,
 	type EmaScrapeTelemetry,
 	type EmaTransport,
+	type ExternalChargeCallback,
+	type HostAllowlist,
 	type HttpResponseLike,
+	type PpeChargeLedger,
+	type ResolvedAddressRecord,
 } from './scraper.ts';

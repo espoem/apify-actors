@@ -21,15 +21,23 @@ export {
 
 export {
 	NRPZS_ALLOWED_HOSTS,
+	NRPZS_MAX_REDIRECTS,
 	NRPZS_MAX_RESPONSE_BYTES,
 	NRPZS_PPE_EVENTS,
 	noopChargeCallback,
+	redactCredentials,
 	scrapeNrpzs,
 	scrapeNrpzsEffect,
+	type ChargeAttemptResult,
+	type DnsLookupFn,
+	type ExternalChargeCallback,
+	type HostAllowlist,
 	type HttpResponseLike,
 	type NrpzsScrapeDeps,
 	type NrpzsScrapeInput,
 	type NrpzsScrapeResult,
 	type NrpzsScrapeTelemetry,
 	type NrpzsTransport,
+	type PpeChargeLedger,
+	type ResolvedAddressRecord,
 } from './scraper.ts';

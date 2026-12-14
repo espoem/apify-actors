@@ -1,6 +1,7 @@
 import { Actor } from 'apify';
 import {
 	EMA_MAX_RESPONSE_BYTES,
+	redactCredentials,
 	scrapeEma,
 	type EmaScrapeInput,
 	type EmaTransport,
@@ -29,26 +30,29 @@ const DEFAULT_INPUT: EmaActorInput = {
 	},
 };
 
-function createApifyTransport(proxyUrl?: string): EmaTransport {
+function createApifyTransport(): EmaTransport {
 	return {
 		async get(url, signal) {
-			if (proxyUrl) {
-				process.env['HTTPS_PROXY'] = proxyUrl;
-			}
 			const response = await fetch(url, {
 				method: 'GET',
-				redirect: 'error',
+				redirect: 'manual',
 				signal,
 				headers: {
 					'user-agent': 'EmaEparApifyActor/1.0 (+https://www.ema.europa.eu; polite-rate-limited)',
 					accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
 				},
 			});
-			const body = await response.text();
+			const location = response.headers.get('location') ?? undefined;
+			const body = response.status >= 300 && response.status < 400 ? '' : await response.text();
 			if (Buffer.byteLength(body, 'utf8') > EMA_MAX_RESPONSE_BYTES) {
 				throw new Error(`Response exceeded ${EMA_MAX_RESPONSE_BYTES} bytes.`);
 			}
-			return { status: response.status, body, url: response.url || url.toString() };
+			return {
+				status: response.status,
+				body,
+				url: response.url || url.toString(),
+				headers: location ? { location } : undefined,
+			};
 		},
 	};
 }
@@ -64,7 +68,6 @@ async function runEmaActor(): Promise<void> {
 			enablePayPerEvent: Actor.isAtHome() ? true : (rawInput.enablePayPerEvent ?? false),
 		};
 
-		let proxyUrl: string | undefined;
 		if (Actor.isAtHome() && input.proxyConfiguration) {
 			const proxyConfig = input.proxyConfiguration.useApifyProxy
 				? await Actor.createProxyConfiguration({
@@ -78,32 +81,38 @@ async function runEmaActor(): Promise<void> {
 							proxyUrls: [...input.proxyConfiguration.proxyUrls],
 						})
 					: undefined;
-			proxyUrl = await proxyConfig?.newUrl();
+			const proxyUrl = await proxyConfig?.newUrl();
+			if (proxyUrl) {
+				process.env['HTTPS_PROXY'] = proxyUrl;
+			}
 		}
 
-		const result = await scrapeEma(input, {
-			transport: createApifyTransport(proxyUrl),
-			sink: async (record) => {
-				await Actor.pushData(record);
+		const result = await scrapeEma(
+			{ ...input, retainRecords: false },
+			{
+				transport: createApifyTransport(),
+				sink: async (record) => {
+					await Actor.pushData(record);
+				},
+				charge: async (eventName, count) => {
+					if (!Actor.isAtHome()) {
+						return { chargedCount: count, eventChargeLimitReached: false };
+					}
+					const chargeResult = await Actor.charge({ eventName, count });
+					return {
+						chargedCount: chargeResult.chargedCount ?? count,
+						eventChargeLimitReached: chargeResult.eventChargeLimitReached,
+					};
+				},
 			},
-			charge: async (eventName, count) => {
-				if (!Actor.isAtHome()) {
-					return { chargedCount: count, eventChargeLimitReached: false };
-				}
-				const chargeResult = await Actor.charge({ eventName, count });
-				return {
-					chargedCount: chargeResult.chargedCount ?? count,
-					eventChargeLimitReached: chargeResult.eventChargeLimitReached,
-				};
-			},
-		});
+		);
 
 		await Actor.setValue('RUN_SUMMARY', result.telemetry);
 		await Actor.exit(
 			`Completed EMA EPAR run: extracted ${result.telemetry.recordsExtracted} medicines (${result.telemetry.recordsRejected} rejected).`,
 		);
 	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
+		const message = redactCredentials(error instanceof Error ? error.message : String(error));
 		await Actor.fail(`EMA EPAR Actor failed: ${message}`);
 	}
 }

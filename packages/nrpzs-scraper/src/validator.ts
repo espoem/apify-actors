@@ -88,10 +88,24 @@ export function hasValidIcoChecksum(value: string): boolean {
 	return Number(value[7]) === expectedCheck;
 }
 
-/** Validates an unknown candidate against `provider.record.v1` (including IČO mod-11). */
+const FORBIDDEN_KEYS = ['__proto__', 'constructor', 'prototype'] as const;
+
+function hasForbiddenKeys(obj: object): boolean {
+	for (const key of FORBIDDEN_KEYS) {
+		if (Object.hasOwn(obj, key)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/** Validates an unknown candidate against `provider.record.v1` (including IČO mod-11 and prototype-pollution guards). */
 export function validateProviderRecord(candidate: unknown): RecordValidation {
 	if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
 		return { valid: false, issues: [{ path: '/', rule: 'type' }] };
+	}
+	if (hasForbiddenKeys(candidate)) {
+		return { valid: false, issues: [{ path: '/', rule: 'prototype-pollution' }] };
 	}
 
 	const issues: RecordIssue[] = [];

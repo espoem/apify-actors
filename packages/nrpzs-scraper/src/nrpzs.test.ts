@@ -10,7 +10,12 @@ import {
 	validateProviderRecord,
 	websiteOf,
 } from './extract.ts';
-import { NRPZS_PPE_EVENTS, scrapeNrpzs } from './index.ts';
+import {
+	NRPZS_MAX_RESPONSE_BYTES,
+	NRPZS_PPE_EVENTS,
+	redactCredentials,
+	scrapeNrpzs,
+} from './index.ts';
 
 const FIXTURES_DIR = resolve(import.meta.dirname, '../fixtures');
 
@@ -77,7 +82,7 @@ describe('@espoem/nrpzs-scraper (offline fixtures + SSRF + PPE)', () => {
 
 	it('rejects hostile/invalid provider candidates', () => {
 		const bad = validateProviderRecord({
-			ico: '00000001',
+			ico: '00000002',
 			place_of_care_id: 'bad id!',
 			name: '   ',
 			provider_type: 'Ambulance',
@@ -163,10 +168,77 @@ describe('@espoem/nrpzs-scraper (offline fixtures + SSRF + PPE)', () => {
 			},
 		);
 
-		expect(result.records).toHaveLength(1);
+		expect(result.records).toHaveLength(0);
+		expect(result.telemetry.recordsExtracted).toBe(1);
 		expect(sinkRecords).toHaveLength(1);
-		expect(result.records[0]?.contacts).toBeUndefined();
 		expect(chargedEvents).toEqual([NRPZS_PPE_EVENTS.actorStart, NRPZS_PPE_EVENTS.providerRecord]);
 		expect(result.telemetry.recordsRejected).toBe(0);
+	});
+
+	it('blocks IPv6 loopback/ULA/link-local SSRF and unsafe 3xx redirect targets', async () => {
+		const noopTransport = { get: async () => ({ status: 200, body: '' }) };
+		for (const ip of ['::1', 'fc00::1', 'fe80::1', '10.0.0.1']) {
+			await expect(
+				scrapeNrpzs(
+					{ startUrl: 'https://nrpzs.uzis.cz/poskytovatele/?okres=CZ0642' },
+					{
+						transport: noopTransport,
+						dnsLookup: async () => [{ address: ip, family: ip.includes(':') ? 6 : 4 }],
+					},
+				),
+			).rejects.toThrow();
+		}
+
+		await expect(
+			scrapeNrpzs(
+				{ startUrl: 'https://nrpzs.uzis.cz/poskytovatele/?okres=CZ0642', minDelayMs: 0 },
+				{
+					dnsLookup: async () => [{ address: '195.113.187.10', family: 4 }],
+					rateLimiter: { acquire: async () => {} },
+					transport: {
+						get: async () => ({
+							status: 302,
+							body: '',
+							headers: { location: 'https://evil.example.com/steal' },
+						}),
+					},
+				},
+			),
+		).rejects.toThrow();
+	});
+
+	it('enforces 2 MB response size cap, bounded 429 retries, prototype-pollution rejection, and credential redaction', async () => {
+		const polluted = JSON.parse('{"__proto__":{"polluted":true}}') as unknown;
+		const protoResult = validateProviderRecord(polluted);
+		expect(protoResult.valid).toBe(false);
+		if (!protoResult.valid) {
+			expect(protoResult.issues[0]?.rule).toBe('prototype-pollution');
+		}
+
+		expect(redactCredentials('Failed via http://user:s3cr3t@proxy.apify.com:8000')).toBe(
+			'Failed via http://[REDACTED]@proxy.apify.com:8000',
+		);
+
+		let attempts = 0;
+		const oversized = 'x'.repeat(NRPZS_MAX_RESPONSE_BYTES + 1);
+		const res = await scrapeNrpzs(
+			{
+				startUrl: 'https://nrpzs.uzis.cz/poskytovatele/?okres=CZ0642',
+				minDelayMs: 0,
+				maxRetries: 2,
+			},
+			{
+				dnsLookup: async () => [{ address: '195.113.187.10', family: 4 }],
+				rateLimiter: { acquire: async () => {} },
+				transport: {
+					get: async () => {
+						attempts += 1;
+						return attempts === 1 ? { status: 429, body: '' } : { status: 200, body: oversized };
+					},
+				},
+			},
+		);
+		expect(attempts).toBe(2);
+		expect(res.telemetry.warnings.some((w) => w.includes('exceeded'))).toBe(true);
 	});
 });
