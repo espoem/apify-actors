@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
-import {
-	PZR_PPE_EVENTS,
-	parsePraceZaRohemInput,
-	resolvePzrActorRuntimeInput,
-	runPraceZaRohemScrape,
-} from './index.ts';
+import { resolvePzrActorRuntimeInput } from './apifyAdapter.ts';
+import { PZR_PPE_EVENTS, parsePraceZaRohemInput, runPraceZaRohemScrape } from './index.ts';
 
 const publicDns = async () => [{ address: '185.10.20.30', family: 4 }];
 

@@ -1,3 +1,3 @@
-import { runApifyActor } from '../scraper/index.ts';
+import { runApifyActor } from '../scraper/apifyAdapter.ts';
 
 void runApifyActor();
