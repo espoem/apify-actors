@@ -10,4 +10,5 @@ COPY .actor ./.actor
 COPY dist-actor ./dist-actor
 
 ENV NODE_ENV=production
+ENV NODE_USE_ENV_PROXY=1
 CMD ["node", "dist-actor/main.mjs"]

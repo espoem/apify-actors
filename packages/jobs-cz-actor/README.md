@@ -202,8 +202,10 @@ curl -X POST "https://api.apify.com/v2/acts/espoem~jobs-cz-scraper/run-sync-get-
 
 This Actor uses transparent **Pay-Per-Event** pricing and automatically stops before exceeding your configured maximum spend per run:
 
-- **`job-listing-scraped`** — Charged once for each deduplicated job listing saved to your dataset.
-- **`external-ats-enriched`** — Charged only when `followExternalAts` is enabled and an external employer career portal or ATS page provides enriched details.
+| Event                   | Trigger                                                                                                                       | Suggested Price                        |
+| :---------------------- | :---------------------------------------------------------------------------------------------------------------------------- | :------------------------------------- |
+| `job-listing-scraped`   | Charged once for each validated, deduplicated job listing saved to your dataset                                               | `$0.002` (`$2.00 / 1,000` listings)    |
+| `external-ats-enriched` | Charged only when `followExternalAts` is enabled and an external employer career portal or ATS page provides enriched details | `$0.001` (`$1.00 / 1,000` enrichments) |
 
 Set `followExternalAts: false` if you only want data directly from Jobs.cz pages.
 
@@ -232,3 +234,13 @@ By default, concurrency is capped at `8` with a `350 ms` per-host delay and rand
 ### Can I disable contact extraction or external ATS visits?
 
 Yes. Set `extractContacts: false` to omit recruiter emails and phone numbers, and `followExternalAts: false` to stay strictly on `jobs.cz` domains.
+
+## Security & Architecture Matrix (STRIDE / OWASP Top 10 / SOLID / Low-Memory)
+
+| Control                                                     | Threat / Standard                            | Implementation & Verification                                                                                                                                                                                                                                                     |
+| :---------------------------------------------------------- | :------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Host allowlist + DNS IP block + redirect revalidation       | OWASP A10 (SSRF), STRIDE Spoofing/EoP        | `assertSafeTargetUrl`, `assertSafeResolvedAddress`, `assertSafeRedirectTarget` (`jobs.cz` domains + opt-in external ATS only; IPv4/IPv6 private/loopback/link-local blocked) — `packages/scraper-core/src/security.test.ts`, `packages/jobs-cz-actor/src/scraper/scraper.test.ts` |
+| Strict Effect v4 Schema validation + CSV neutralization     | OWASP A03 (Injection), STRIDE Tampering      | `parseActorInputEffect`, `neutralizeCsvFormula`, `escapeCsvCell`, bilingual HTML/RSC/JSON-LD sanitization — `packages/jobs-cz-actor/src/scraper/{scraper,betaExtractors}.test.ts`                                                                                                 |
+| 2 MiB response cap + polite rate limiting & PPE budget halt | STRIDE DoS, OWASP A04                        | `readResponseTextWithLimit`, `FriendlyRateLimiter` (`Retry-After` + jitter), `ChargeMeter` (`eventChargeLimitReached` halt) + TLA+ model checking — `packages/scraper-core/src/{guardrails,rateLimiter}.test.ts`                                                                  |
+| GDPR data minimization & zero-secret logging                | OWASP A02/A09, STRIDE Info Disclosure        | `extractContacts: false` default; proxy creds injected via Apify Proxy + `NODE_USE_ENV_PROXY=1` and never written to dataset or `RUN_SUMMARY` — `packages/jobs-cz-actor/src/scraper/scraper.test.ts`                                                                              |
+| Deep-module SOLID ports & bounded memory                    | Performance (≤512 MB default), SOLID DIP/SRP | Streaming `onRecord` (`Actor.pushData`) callback, Effect `Context.Service` + `Layer` seams, zero `apify` imports in `dist-sdk/` (`bun run verify:sdk`)                                                                                                                            |
