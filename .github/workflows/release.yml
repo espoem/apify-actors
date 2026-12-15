@@ -103,13 +103,13 @@ jobs:
             exit 1
           fi
 
-      - name: Pack npm tarball
+      - name: Pack and verify publishable npm tarball
         env:
           PKG_DIR: ${{ steps.pkg.outputs.dir }}
         run: |
           set -euo pipefail
           mkdir -p "${RUNNER_TEMP}/sdk-tarball"
-          mise exec -- npm pack "./${PKG_DIR}" --pack-destination "${RUNNER_TEMP}/sdk-tarball"
+          mise exec -- bun scripts/pack-publishable.ts "${PKG_DIR}" "${RUNNER_TEMP}/sdk-tarball"
 
       - name: Attest build provenance on packed tarball
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
