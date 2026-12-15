@@ -3,7 +3,7 @@
 	"name": "nrpzs-providers-scraper",
 	"title": "NRPZS Czech Healthcare Providers Scraper",
 	"description": "Extract normalized Czech healthcare provider records (IČO, place of care, specialties, care forms, address, GPS coordinates, and opt-in contacts) from nrpzs.uzis.cz with CZ residential proxy support and Pay-Per-Event metering.",
-	"version": "1.0",
+	"version": "0.1",
 	"minMemoryMbytes": 256,
 	"maxMemoryMbytes": 1024,
 	"defaultMemoryMbytes": 512,
