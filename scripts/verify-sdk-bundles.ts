@@ -1,5 +1,7 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { packAndVerifyTarball } from './pack-publishable.ts';
 
 const FORBIDDEN_APIFY = [
 	/from\s+['"]apify['"]/,
@@ -81,6 +83,18 @@ for (const entry of readdirSync(packagesDir, { withFileTypes: true })) {
 					errors.push(`Forbidden 'crawlee' import found in pure scraper library bundle: ${file}`);
 				}
 			}
+		}
+	}
+	if (isPureScraperLib && publishExports) {
+		const tmpOut = mkdtempSync(join(tmpdir(), 'verify-sdk-tarball-'));
+		try {
+			packAndVerifyTarball(pkgDir, tmpOut);
+		} catch (error) {
+			errors.push(
+				`Tarball verification failed for ${pkg.name ?? entry.name}: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		} finally {
+			rmSync(tmpOut, { recursive: true, force: true });
 		}
 	}
 }
