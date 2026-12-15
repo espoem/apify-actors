@@ -42,7 +42,7 @@
     },
     "packages/ema-actor": {
       "name": "@espoem/ema-actor",
-      "version": "1.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@espoem/ema-epar-scraper": "workspace:*",
         "apify": "4.0.0-rc.2",
@@ -56,7 +56,7 @@
     },
     "packages/ema-epar-scraper": {
       "name": "@espoem/ema-epar-scraper",
-      "version": "1.0.0",
+      "version": "0.1.1",
       "dependencies": {
         "cheerio": "1.2.0",
         "effect": "4.1.7",
@@ -86,7 +86,7 @@
     },
     "packages/nrpzs-actor": {
       "name": "@espoem/nrpzs-actor",
-      "version": "1.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@espoem/nrpzs-scraper": "workspace:*",
         "apify": "4.0.0-rc.2",
@@ -100,7 +100,7 @@
     },
     "packages/nrpzs-scraper": {
       "name": "@espoem/nrpzs-scraper",
-      "version": "1.0.0",
+      "version": "0.1.1",
       "dependencies": {
         "cheerio": "1.2.0",
         "effect": "4.1.7",
