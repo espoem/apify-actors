@@ -170,12 +170,12 @@ You can search with structured filters (`searchQueries`, `locations`, `regions`)
 
 On Apify Cloud, this Actor uses Pay-Per-Event metering (respecting your run's `maxTotalChargeUsd` limit):
 
-| Event             | When Charged                                                                                                 |
-| :---------------- | :----------------------------------------------------------------------------------------------------------- |
-| `actor-start`     | Once when the Actor run starts.                                                                              |
-| `job-listing`     | Once per normalized job listing saved to the dataset (`includeDetails` does not add extra charges).          |
-| `company-info`    | Opt-in (`includeCompanyInfo: true`): once per unique enriched company via ARES (cache hits are free).        |
-| `employer-rating` | Opt-in (`includeEmployerRating: true`): once per unique enriched company via Atmoskop (cache hits are free). |
+| Event             | When Charged                                                                                                 | Suggested Price                     |
+| :---------------- | :----------------------------------------------------------------------------------------------------------- | :---------------------------------- |
+| `actor-start`     | Once when the Actor run starts.                                                                              | `$0.005`                            |
+| `job-listing`     | Once per normalized job listing saved to the dataset (`includeDetails` does not add extra charges).          | `$0.002` (`$2.00 / 1,000` listings) |
+| `company-info`    | Opt-in (`includeCompanyInfo: true`): once per unique enriched company via ARES (cache hits are free).        | `$0.001` (`$1.00 / 1,000` lookups)  |
+| `employer-rating` | Opt-in (`includeEmployerRating: true`): once per unique enriched company via Atmoskop (cache hits are free). | `$0.0015` (`$1.50 / 1,000` lookups) |
 
 Filtered-out listings, skipped cross-run duplicates, and `RUN_SUMMARY` are never charged.
 
@@ -204,3 +204,13 @@ No. The Actor works without proxies using conservative rate limiting (`maxConcur
 ### How do I avoid duplicate listings across scheduled runs?
 
 Enable `deduplicateAcrossRuns: true` and keep a consistent `deduplicationStoreName` (default `prace-za-rohem-seen-jobs`). Previously extracted `jobId`s are persisted in that Key-Value Store and skipped on future runs.
+
+## Security & Architecture Matrix (STRIDE / OWASP Top 10 / SOLID / Low-Memory)
+
+| Control                                                | Threat / Standard                            | Implementation & Verification                                                                                                                                                                                                                                                                                  |
+| :----------------------------------------------------- | :------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Host allowlist + DNS IP block + redirect revalidation  | OWASP A10 (SSRF), STRIDE Spoofing/EoP        | `assertSafeTargetUrl`, `assertSafeResolvedAddress`, `assertSafeRedirectTarget` (`pracezarohem.cz`, opt-in `ares.gov.cz` & `www.atmoskop.cz` only; IPv4/IPv6 private/loopback/link-local blocked) — `packages/scraper-core/src/security.test.ts`, `packages/prace-za-rohem-actor/src/scraper/apiClient.test.ts` |
+| Strict Effect v4 Schema validation + HTML sanitization | OWASP A03 (Injection), STRIDE Tampering      | `parsePraceZaRohemInputEffect`, normalized plain-text descriptions, CSV formula neutralization — `packages/prace-za-rohem-actor/src/scraper/{contracts,normalizer}.test.ts`                                                                                                                                    |
+| 2 MiB response cap + pagination ceiling + PPE halt     | STRIDE DoS, OWASP A04                        | `readResponseTextWithLimit`, `start <= 5000` hard ceiling guard, `FriendlyRateLimiter`, `ChargeMeter` + TLA+ model checking — `packages/prace-za-rohem-actor/src/scraper/orchestrator.test.ts`                                                                                                                 |
+| GDPR contact redaction & zero-secret logging           | OWASP A02/A09, STRIDE Info Disclosure        | `extractContacts: false` default redacts recruiter names/emails/phones before save; proxy creds via `NODE_USE_ENV_PROXY=1` never logged — `packages/prace-za-rohem-actor/src/scraper/{orchestrator,enrichers}.test.ts`                                                                                         |
+| Deep-module SOLID ports & bounded memory               | Performance (≤512 MB default), SOLID DIP/SRP | Streaming `onRecord` (`Actor.pushData`) callback, in-run ARES/Atmoskop dedup cache, zero `apify` imports in `dist-sdk/` (`bun run verify:sdk`)                                                                                                                                                                 |
