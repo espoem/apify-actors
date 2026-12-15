@@ -3,7 +3,7 @@
 	"name": "ema-epar-medicines-scraper",
 	"title": "EMA EPAR Human Medicines Scraper (EU)",
 	"description": "Extract normalized European Medicines Agency (EMA) EPAR medicine records (product number, active substance, ATC code, authorisation status, holder, therapeutic areas, and mandatory EMA legal notice) with residential proxy support and Pay-Per-Event metering.",
-	"version": "1.0",
+	"version": "0.1",
 	"minMemoryMbytes": 256,
 	"maxMemoryMbytes": 1024,
 	"defaultMemoryMbytes": 512,

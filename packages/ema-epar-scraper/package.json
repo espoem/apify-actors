@@ -1,6 +1,6 @@
 {
   "name": "@espoem/ema-epar-scraper",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "Zero-Apify, SSRF-hardened TypeScript scraper and pure HTML extractor for EMA EPAR human medicines (www.ema.europa.eu).",
   "engines": {
